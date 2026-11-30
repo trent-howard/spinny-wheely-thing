@@ -1,4 +1,5 @@
 import "./style.css";
+import { generateRainbowPalette, randomFromPalette } from "./palette";
 
 // --- Configuration -----------------------------------------------------------
 
@@ -13,21 +14,6 @@ const DEFAULT_OPTIONS = [
   "Guadalupe",
 ];
 
-// Catppuccin Mocha accent palette, ordered to maximise hue contrast
-// between adjacent wedges (warm/cool interleaved).
-const COLORS = [
-  "#f38ba8", // red
-  "#94e2d5", // teal
-  "#f9e2af", // yellow
-  "#89b4fa", // blue
-  "#eba0ac", // maroon
-  "#a6e3a1", // green
-  "#f5c2e7", // pink
-  "#89dceb", // sky
-  "#fab387", // peach
-  "#cba6f7", // mauve
-];
-
 // Initial speed in radians/frame and the friction factor applied each frame.
 const INITIAL_SPEED = 0.35;
 const FRICTION = 0.987;
@@ -39,6 +25,9 @@ let items: string[] =
   params.getAll("option").length > 0
     ? params.getAll("option").slice(0, MAX_OPTIONS)
     : DEFAULT_OPTIONS;
+
+// One { lighter, darker, text } entry per wedge; rebuilt whenever items change.
+let palette = generateRainbowPalette(items.length);
 
 // --- Canvas & button setup ---------------------------------------------------
 
@@ -164,6 +153,7 @@ saveBtn.addEventListener("click", () => {
     return;
   }
   items = parsed;
+  palette = generateRainbowPalette(items.length);
   saveOptionsToParams(items);
   setEditParam(false);
   editDialog.close();
@@ -182,17 +172,6 @@ if (new URLSearchParams(window.location.search).has("edit")) {
 }
 
 // --- Drawing -----------------------------------------------------------------
-
-// Mixes a hex colour toward white by `amount` (0-1) for the gradient's
-// hub-facing stop.
-function lighten(hex: string, amount: number): string {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  const mix = (channel: number) =>
-    Math.round(channel + (255 - channel) * amount);
-  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
-}
 
 function drawWheel(
   targetCtx: CanvasRenderingContext2D,
@@ -215,14 +194,12 @@ function drawWheel(
     const startAngle = angleOffset + i * sliceAngle;
     const endAngle = startAngle + sliceAngle;
 
-    const modifier =
-      Math.floor(i / COLORS.length) * Math.round(COLORS.length / 2);
-    const color = COLORS[(i + modifier) % COLORS.length];
+    const wedge = palette[i];
 
-    // --- Wedge fill (gradient: lighter near the hub, full accent at the rim) ---
+    // --- Wedge fill (gradient: lighter near the hub, darker at the rim) ---
     const gradient = targetCtx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-    gradient.addColorStop(0, lighten(color, 0.45));
-    gradient.addColorStop(1, color);
+    gradient.addColorStop(0, wedge.lighter);
+    gradient.addColorStop(1, wedge.darker);
 
     targetCtx.beginPath();
     targetCtx.moveTo(cx, cy);
@@ -249,7 +226,7 @@ function drawWheel(
     targetCtx.font = `bold ${Math.max(11, Math.round(size / 28))}px Inter, system-ui, sans-serif`;
     targetCtx.textAlign = "center";
     targetCtx.textBaseline = "middle";
-    targetCtx.fillStyle = "#11111b"; // Catppuccin Mocha "Crust"
+    targetCtx.fillStyle = wedge.text;
     targetCtx.fillText(items[i], 0, 0);
 
     targetCtx.restore();
@@ -335,7 +312,7 @@ function fireConfetti(): void {
       rotation: Math.random() * 2 * Math.PI,
       spin: (Math.random() - 0.5) * 0.4,
       size: 6 + Math.random() * 6,
-      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      color: randomFromPalette(palette).darker,
     };
   });
 
