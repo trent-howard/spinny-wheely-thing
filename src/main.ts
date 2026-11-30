@@ -130,6 +130,17 @@ function parseOptions(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+// Mirrors state into the URL so it can be shared. Browsers refuse
+// history.replaceState on file:// pages, so failure is non-fatal there.
+function replaceQuery(p: URLSearchParams): void {
+  const qs = p.toString();
+  try {
+    history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+  } catch {
+    // Running from file://: the app still works, just without URL syncing.
+  }
+}
+
 function setEditParam(open: boolean): void {
   const p = new URLSearchParams(window.location.search);
   if (open) {
@@ -137,16 +148,14 @@ function setEditParam(open: boolean): void {
   } else {
     p.delete("edit");
   }
-  const qs = p.toString();
-  history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+  replaceQuery(p);
 }
 
 function saveOptionsToParams(newItems: string[]): void {
   const p = new URLSearchParams(window.location.search);
   p.delete("option");
   newItems.forEach((item) => p.append("option", item));
-  const qs = p.toString();
-  history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+  replaceQuery(p);
 }
 
 editBtn.addEventListener("click", () => {

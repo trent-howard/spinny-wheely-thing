@@ -22,14 +22,14 @@ function hslToHex(h: number, s: number, l: number): string {
  */
 function getLuminance(hex: string): number {
   // Remove '#' if it exists
-  const cleanHex = hex.startsWith('#') ? hex.slice(1) : hex;
+  const cleanHex = hex.startsWith("#") ? hex.slice(1) : hex;
   // Parse R, G, B values
   const r = parseInt(cleanHex.substring(0, 2), 16);
   const g = parseInt(cleanHex.substring(2, 4), 16);
   const b = parseInt(cleanHex.substring(4, 6), 16);
 
   // Convert to sRGB
-  const srgb = [r, g, b].map(val => {
+  const srgb = [r, g, b].map((val) => {
     const linear = val / 255;
     return linear <= 0.03928
       ? linear / 12.92
@@ -67,9 +67,10 @@ function adjustColorLightness(hex: string, amount: number): string {
   let b = parseInt(hex.slice(5, 7), 16);
 
   const adjust = (channel: number) => {
-    const adjustedChannel = amount > 0
-      ? Math.round(channel + (255 - channel) * amount) // Mix towards white
-      : Math.round(channel - channel * Math.abs(amount)); // Mix towards black
+    const adjustedChannel =
+      amount > 0
+        ? Math.round(channel + (255 - channel) * amount) // Mix towards white
+        : Math.round(channel - channel * Math.abs(amount)); // Mix towards black
     return Math.max(0, Math.min(255, adjustedChannel)); // Clamp between 0 and 255
   };
 
@@ -77,17 +78,18 @@ function adjustColorLightness(hex: string, amount: number): string {
   g = adjust(g);
   b = adjust(b);
 
-  const toHex = (c: number) => c.toString(16).padStart(2, '0');
+  const toHex = (c: number) => c.toString(16).padStart(2, "0");
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
-
 
 /**
  * Generates a scalable rainbow palette with good AA contrast.
  * @param participants The number of participants.
  * @returns An array of objects, each containing `lighter`, `darker`, and `text` colors.
  */
-export function generateRainbowPalette(participants: number): { lighter: string; darker: string; text: string }[] {
+export function generateRainbowPalette(
+  participants: number,
+): { lighter: string; darker: string; text: string }[] {
   const palette: { lighter: string; darker: string; text: string }[] = [];
   // Ensure at least one participant to avoid division by zero
   const numParticipants = Math.max(1, participants);
@@ -95,7 +97,7 @@ export function generateRainbowPalette(participants: number): { lighter: string;
 
   // Define base saturation and lightness for vibrant rainbow colors
   const baseSaturation = 80; // Percentage
-  const baseLightness = 60;  // Percentage
+  const baseLightness = 60; // Percentage
 
   for (let i = 0; i < numParticipants; i++) {
     const hue = i * hueStep;
@@ -117,15 +119,20 @@ export function generateRainbowPalette(participants: number): { lighter: string;
     const blackContrast = getContrastRatio(lighterColor, "#000000");
     const whiteContrast = getContrastRatio(lighterColor, "#ffffff");
 
-    const textColor = whiteContrast > blackContrast && whiteContrast >= 4.5
-      ? "#ffffff"
-      : blackContrast >= 4.5
-        ? "#000000"
-        : whiteContrast > blackContrast // Fallback: pick the better of the two if neither meets 4.5
-          ? "#ffffff"
-          : "#000000";
+    const textColor =
+      whiteContrast > blackContrast && whiteContrast >= 4.5
+        ? "#ffffff"
+        : blackContrast >= 4.5
+          ? "#000000"
+          : whiteContrast > blackContrast // Fallback: pick the better of the two if neither meets 4.5
+            ? "#ffffff"
+            : "#000000";
 
-    palette.push({ lighter: lighterColor, darker: darkerColor, text: textColor });
+    palette.push({
+      lighter: lighterColor,
+      darker: darkerColor,
+      text: textColor,
+    });
   }
   return palette;
 }
@@ -135,7 +142,9 @@ export function generateRainbowPalette(participants: number): { lighter: string;
  * @param palette An array of palette objects { lighter, darker, text }.
  * @returns A random palette object from the array.
  */
-export function randomFromPalette(palette: { lighter: string; darker: string; text: string }[]): { lighter: string; darker: string; text: string } {
+export function randomFromPalette(
+  palette: { lighter: string; darker: string; text: string }[],
+): { lighter: string; darker: string; text: string } {
   if (!palette || palette.length === 0) {
     // Return a default object with black text and greyish colors if palette is empty
     return { lighter: "#cccccc", darker: "#999999", text: "#000000" };
