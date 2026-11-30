@@ -5,13 +5,27 @@ import { generateRainbowPalette, randomFromPalette } from "./palette";
 
 const MAX_OPTIONS = 30;
 const DEFAULT_OPTIONS = [
-  "Aiko",
-  "Björn",
-  "Chioma",
-  "Diego",
-  "Elif",
-  "Femi",
-  "Guadalupe",
+  "Aiko 🦊",
+  "Björn 🐻",
+  "Chioma 🦁",
+  "Diego 🐺",
+  "Elif 🦋",
+  "Femi 🦅",
+  "Guadalupe 🕊️",
+  "Hiroshi 🐉",
+  "Ines 🦢",
+  "Joon 🐯",
+  "Khadija 🐆",
+  "Lukas 🦌",
+  "Mateo 🦉",
+  "Nadia 🐬",
+  "Omar 🐪",
+  "Priya 🦚",
+  "Qasim 🐎",
+  "Rafaela 🦩",
+  "Soren 🐧",
+  "Tariq 🦅",
+  "Yuki 🐇",
 ];
 
 // Initial speed in radians/frame and the friction factor applied each frame.
