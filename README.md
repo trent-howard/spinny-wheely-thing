@@ -10,8 +10,8 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 ## ✨ What it does
 
 - 🎯 **Spin to pick.** Smack the big hub (or the **Spin** button) and the wheel whooshes round, slows down with a satisfying bit of friction, and lands on a winner. The pointer lives on the right-hand side.
-- ✏️ **Edit your options.** Hit **Edit** and type one option per line, or separate them with commas. Up to 30 options fit on the wheel.
-- 🔗 **Shareable links.** Your options live in the URL, so you can bookmark a list or send it to a friend and they get the same wheel.
+- ✏️ **Pick your people.** Hit **Edit** and add up to 30 names, optionally with emojis.
+- 🔗 **Saved in the link.** Your names live in the URL, so bookmark it to reuse with your team or friends.
 - 🌈 **Rainbow colours, made to order.** Colours are generated from however many options you have, so 3 options or 30 options all look good. Labels flip between black and white for the best contrast, so everyone's name stays readable. 👀
 - 🎉 **Confetti!** When the wheel stops, the winner gets a proper celebration in the wheel's own colours.
 - 📋 **Copy the champion.** Hit **Copy image** to grab a card showing the wheel and the winner. Paste it straight into Slack, Teams or whatever chat you use, so everyone can see exactly who won the spin. 🏆 If your browser won't let us touch the clipboard, we'll download the PNG instead.
@@ -20,17 +20,13 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 
 ## 🚀 Using it
 
-### Picking options
+### Picking your people 🧑‍🤝‍🧑
 
-Options come from `option` query parameters. Add as many as you like, up to 30:
+Click **Edit** and add up to 30 names, optionally with emojis (like `Aiko 🦊`). Put one per line, or separate them with commas. ✏️
 
-```
-/?option=Pizza&option=Tacos&option=Sushi
-```
+### Saving your team 💾
 
-No `option` parameters? You get a friendly list of 21 default names, each with an animal buddy. 🦊🐻🦁
-
-Click **Edit** to change the list in the browser. When you save, the URL updates to match, so copy it and share away. Add `?edit=true` to open the edit dialog as soon as the page loads.
+Your names are saved in the page's URL. Just copy the current link and bookmark it to reuse with your team, friends, or whoever else is spinning. 🔖 Add `?edit=true` to the link to open the edit dialog as soon as the page loads.
 
 ### Spinning
 
