@@ -39,6 +39,17 @@ const FRICTION = 0.987;
 // the wheel to a clean stop instead.
 const LINEAR_DRAG = 0.00002;
 
+// Ratchet ("snap") mode: instead of gliding smoothly, the wheel eases from the
+// centre of one wedge to the next and always comes to rest dead centre on a
+// wedge, so the result is never ambiguous.
+const SNAP_ENABLED = true;
+// 0 to 1. 0 glides smoothly past every wedge, 1 is a firm ratchet that
+// lingers on each centre.
+const SNAP_STRENGTH = 0.5;
+// Milliseconds for the wheel to ease onto its final wedge centre when it runs
+// out of speed. Short nudges take proportionally less.
+const SNAP_SETTLE_MS = 900;
+
 const params = new URLSearchParams(window.location.search);
 let items: string[] =
   params.getAll("option").length > 0
@@ -113,6 +124,13 @@ let rotation = Math.random() * 2 * Math.PI;
 let velocity = 0; // radians per frame
 let spinning = false;
 let lastWinner = "";
+// Set while the wheel is easing onto its final wedge centre (snap mode only).
+let settle: {
+  from: number;
+  to: number;
+  start: number;
+  duration: number;
+} | null = null;
 
 function setButtonsDisabled(disabled: boolean): void {
   hubBtn.disabled = disabled;
@@ -503,12 +521,36 @@ function getWheelCache(): HTMLCanvasElement {
   return wheelCache;
 }
 
+function smootherstep(t: number): number {
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+// Blends a straight line (t) with the ratchet curve. Both start at 0 and end
+// at 1 and never go backwards, so the blend doesn't either.
+function detentEase(t: number): number {
+  return t + (smootherstep(t) - t) * SNAP_STRENGTH;
+}
+
+// The angle to actually draw. Normally that's just `rotation`. In snap mode
+// the motion between two wedge centres is eased so the wheel lingers on each
+// centre and then swings quickly to the next one, like a ratchet. It's
+// continuous, so there are no jumps, and a wedge centre is always a fixed
+// point: displayRotation(centre) === centre.
+function displayRotation(): number {
+  if (!SNAP_ENABLED) return rotation;
+  const sliceAngle = (2 * Math.PI) / items.length;
+  // `position` is a whole number exactly when a wedge centre is at the pointer.
+  const position = rotation / sliceAngle + 0.5;
+  const base = Math.floor(position);
+  return (base + detentEase(position - base) - 0.5) * sliceAngle;
+}
+
 function render(): void {
   const cache = getWheelCache();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate(rotation);
+  ctx.rotate(displayRotation());
   ctx.drawImage(cache, -cache.width / 2, -cache.height / 2);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
@@ -521,10 +563,40 @@ function requestRender(): void {
   requestAnimationFrame(frame);
 }
 
+function finishSpin(): void {
+  spinning = false;
+  setButtonsDisabled(false);
+
+  lastWinner = getWinner();
+  winnerNameEl.textContent = `🎉 ${lastWinner}`;
+  winnerEl.classList.remove("show");
+  void winnerEl.offsetWidth; // reflow so the pop-in animation restarts
+  winnerEl.classList.add("show");
+  fireConfetti();
+}
+
+// Starts and ends gently, so the final settle has no sudden push.
+function easeInOut(t: number): number {
+  return t * t * (3 - 2 * t);
+}
+
 function frame(now: number): void {
   renderQueued = false;
 
-  if (spinning) {
+  if (spinning && settle) {
+    // Snap mode: ease from where the wheel ran out of speed onto the centre
+    // of the nearest wedge.
+    const t =
+      settle.duration > 0
+        ? Math.min((now - settle.start) / settle.duration, 1)
+        : 1;
+    rotation = settle.from + (settle.to - settle.from) * easeInOut(t);
+    if (t >= 1) {
+      rotation = settle.to;
+      settle = null;
+      finishSpin();
+    }
+  } else if (spinning) {
     // Elapsed time in 60fps frames, capped so a backgrounded tab doesn't
     // jump the wheel when it wakes up.
     const steps = Math.min(Math.max((now - lastFrameTime) / (1000 / 60), 0), 4);
@@ -534,15 +606,21 @@ function frame(now: number): void {
     rotation = (rotation + velocity * steps) % (2 * Math.PI);
 
     if (velocity === 0) {
-      spinning = false;
-      setButtonsDisabled(false);
-
-      lastWinner = getWinner();
-      winnerNameEl.textContent = `🎉 ${lastWinner}`;
-      winnerEl.classList.remove("show");
-      void winnerEl.offsetWidth; // reflow so the pop-in animation restarts
-      winnerEl.classList.add("show");
-      fireConfetti();
+      if (SNAP_ENABLED) {
+        const sliceAngle = (2 * Math.PI) / items.length;
+        const position = rotation / sliceAngle + 0.5;
+        const to = (Math.round(position) - 0.5) * sliceAngle;
+        // A short nudge shouldn't take as long as a half-wedge slide.
+        const distance = Math.abs(to - rotation) / (sliceAngle / 2);
+        settle = {
+          from: rotation,
+          to,
+          start: now,
+          duration: SNAP_SETTLE_MS * Math.max(distance, 0.3),
+        };
+      } else {
+        finishSpin();
+      }
     }
   }
 

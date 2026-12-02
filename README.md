@@ -32,6 +32,8 @@ Your names are saved in the page's URL. Just copy the current link and bookmark 
 
 Click the hub or **Spin**. The buttons are switched off while the wheel is turning, so no cheating. 🙅 When it stops, the winner panel pops up. Close it, copy the image, or spin again if you're feeling brave.
 
+The wheel clicks from the centre of one name to the next like a ratchet and always comes to rest dead centre on the winner, so there's never any doubt about who won. 🎰 The feel is set by `SNAP_ENABLED`, `SNAP_STRENGTH` and `SNAP_SETTLE_MS` at the top of `src/main.ts`.
+
 ### Opening the file directly 📂
 
 You can open the built page straight from disk (`file://`) and it all works. The one catch is that browsers won't let the page update its own URL there, so editing works but the address bar doesn't change and you can't copy a shareable link. Host it somewhere (GitHub Pages is great) to get shareable links back. 🔗
