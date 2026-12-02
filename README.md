@@ -13,7 +13,7 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 - ✏️ **Pick your people.** Hit **Edit** and add up to 30 names, optionally with emojis.
 - 🔗 **Saved in the link.** Your names live in the URL, so bookmark it to reuse with your team or friends.
 - 🌈 **Rainbow colours, made to order.** Colours are generated from however many options you have, so 3 options or 30 options all look good. Labels flip between black and white for the best contrast, so everyone's name stays readable. 👀
-- 🎉 **Confetti!** When the wheel stops, the winner gets a proper celebration in the wheel's own colours.
+- 🎉 **Confetti and a glow!** The name under the pointer glows as the wheel turns, and when it stops the winner shines brighter than everything else, with a proper celebration in the wheel's own colours.
 - 📋 **Copy the champion.** Hit **Copy image** to grab a card showing the wheel and the winner. Paste it straight into Slack, Teams or whatever chat you use, so everyone can see exactly who won the spin. 🏆 If your browser won't let us touch the clipboard, we'll download the PNG instead.
 - 📱 **Works on phones too.** The wheel resizes to fit your screen.
 - 📦 **Optional one-file build.** Run `pnpm build:single` to get a single HTML file. Host it anywhere, or just double-click it.
@@ -32,11 +32,33 @@ Your names are saved in the page's URL. Just copy the current link and bookmark 
 
 Click the hub or **Spin**. The buttons are switched off while the wheel is turning, so no cheating. 🙅 When it stops, the winner panel pops up. Close it, copy the image, or spin again if you're feeling brave.
 
-The wheel clicks from the centre of one name to the next like a ratchet and always comes to rest dead centre on the winner, so there's never any doubt about who won. 🎰 The feel is set by `SNAP_ENABLED`, `SNAP_STRENGTH` and `SNAP_SETTLE_MS` at the top of `src/main.ts`.
+The wheel clicks from the centre of one name to the next like a ratchet and always comes to rest dead centre on the winner, so there's never any doubt about who won. 🎰
+
+Whatever name is under the pointer glows as the wheel turns, and when it stops the winner shines: brighter, more saturated and haloed, while the rest of the wheel dims back. ✨ The winner card you copy shows the same glow.
+
+Both of those are optional and tweakable. See the Configuration section below.
 
 ### Opening the file directly 📂
 
 You can open the built page straight from disk (`file://`) and it all works. The one catch is that browsers won't let the page update its own URL there, so editing works but the address bar doesn't change and you can't copy a shareable link. Host it somewhere (GitHub Pages is great) to get shareable links back. 🔗
+
+## 🎛️ Configuration
+
+The look and feel is controlled by constants at the top of `src/main.ts`. Change a value, rebuild, and you're done. 🛠️ There's no settings screen and nothing to set in the URL.
+
+| Constant            | Default | What it does                                                                          |
+| ------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `SNAP_ENABLED`      | `true`  | Ratchet mode. Set to `false` for a smooth glide that can stop anywhere.               |
+| `SNAP_STRENGTH`     | `0.5`   | 0 to 1. How firmly the wheel lingers on each name (0 is smooth, 1 is a firm ratchet). |
+| `SNAP_SETTLE_MS`    | `900`   | Milliseconds the wheel takes to ease onto the winner at the end.                      |
+| `HIGHLIGHT_ENABLED` | `true`  | The glow, winner spotlight and dimming. Set to `false` for the plain wheel.           |
+| `SPIN_GLOW`         | `0.45`  | How strong the glow is while spinning, as a fraction of the final glow.               |
+| `HIGHLIGHT_DIM`     | `0.4`   | How much the rest of the wheel darkens once a winner is chosen (0 to 1).              |
+| `GLOW_BLUR`         | `0.04`  | Halo size as a fraction of the wheel's size.                                          |
+| `GLOW_FADE_MS`      | `200`   | How quickly the glow fades in and out, in milliseconds.                               |
+| `INITIAL_SPEED`     | `0.35`  | How hard the wheel is spun, in radians per frame.                                     |
+| `FRICTION`          | `0.987` | How quickly it slows down (closer to 1 spins for longer).                             |
+| `MAX_OPTIONS`       | `30`    | The most names the wheel can hold.                                                    |
 
 ## 🔧 How it works
 

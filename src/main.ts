@@ -1,5 +1,9 @@
 import "./style.css";
-import { generateRainbowPalette, randomFromPalette } from "./palette";
+import {
+  generateRainbowPalette,
+  randomFromPalette,
+  type WedgeColors,
+} from "./palette";
 
 // --- Configuration -----------------------------------------------------------
 
@@ -50,6 +54,20 @@ const SNAP_STRENGTH = 0.5;
 // out of speed. Short nudges take proportionally less.
 const SNAP_SETTLE_MS = 900;
 
+// Highlight: the wedge under the pointer glows as the wheel turns, and once it
+// stops the winner is brighter, more saturated and haloed while everything
+// else dims back. Set to false for the plain wheel (no glow, no dimming, and
+// the wheel fills its canvas instead of leaving room for the halo).
+const HIGHLIGHT_ENABLED = true;
+// How strong the glow is while spinning, as a fraction of the final glow.
+const SPIN_GLOW = 0.45;
+// How much the rest of the wheel darkens once it has stopped (0 to 1).
+const HIGHLIGHT_DIM = 0.4;
+// Halo radius as a fraction of the wheel's size.
+const GLOW_BLUR = 0.04;
+// How quickly the glow fades in and out, in milliseconds.
+const GLOW_FADE_MS = 200;
+
 const params = new URLSearchParams(window.location.search);
 let items: string[] =
   params.getAll("option").length > 0
@@ -85,22 +103,31 @@ const cancelBtn = document.querySelector<HTMLButtonElement>("#cancel-btn")!;
 // drawn once into an offscreen cache and each frame just blits that image,
 // rotated. The cache is rebuilt only when the size or the options change.
 const MAX_DPR = 2; // Crisp on retina screens without a huge canvas.
-let wheelSize = 0; // CSS pixels
+let wheelSize = 0; // CSS pixels: the whole canvas, wheel plus glow room
+let wheelRadius = 0; // CSS pixels: the wheel itself
 let dpr = 1;
 let wheelCache: HTMLCanvasElement | null = null;
 let renderQueued = false;
 let lastFrameTime = 0;
 
 function resizeCanvas(): void {
-  const size = Math.min(window.innerWidth, window.innerHeight) * 0.85;
+  // A little bigger with the highlight on, to leave room around the wheel for
+  // the glow; the original size when it's off.
+  const size =
+    Math.min(window.innerWidth, window.innerHeight) *
+    (HIGHLIGHT_ENABLED ? 0.88 : 0.85);
   dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
   wheelSize = size;
+  // Leave room around the wheel for the glow so it isn't clipped by the edge
+  // of the canvas.
+  const margin = HIGHLIGHT_ENABLED ? Math.max(8, size * GLOW_BLUR * 1.2) : 8;
+  wheelRadius = size / 2 - margin;
   canvas.width = Math.round(size * dpr);
   canvas.height = Math.round(size * dpr);
   canvas.style.width = `${size}px`;
   canvas.style.height = `${size}px`;
   wheelCache = null;
-  syncHubButton(size);
+  syncHubButton(wheelRadius * 2);
   requestRender();
 }
 
@@ -124,6 +151,11 @@ let rotation = Math.random() * 2 * Math.PI;
 let velocity = 0; // radians per frame
 let spinning = false;
 let lastWinner = "";
+// Highlight level: 0 = none, SPIN_GLOW = spinning, 1 = settled on a winner.
+// `highlight` eases towards `highlightTarget` over GLOW_FADE_MS.
+let highlight = 0;
+let highlightTarget = 0;
+let highlightTime = 0;
 // Set while the wheel is easing onto its final wedge centre (snap mode only).
 let settle: {
   from: number;
@@ -153,6 +185,7 @@ function triggerSpin(): void {
   spinning = true;
   velocity = INITIAL_SPEED;
   lastFrameTime = performance.now();
+  setHighlightTarget(SPIN_GLOW);
   winnerEl.classList.remove("show");
   copyStatusEl.textContent = "";
   setButtonsDisabled(true);
@@ -219,6 +252,8 @@ saveBtn.addEventListener("click", () => {
   items = parsed;
   palette = generateRainbowPalette(items.length);
   wheelCache = null;
+  highlight = 0;
+  highlightTarget = 0;
   requestRender();
   saveOptionsToParams(items);
   setEditParam(false);
@@ -239,15 +274,95 @@ if (new URLSearchParams(window.location.search).has("edit")) {
 
 // --- Drawing -----------------------------------------------------------------
 
+interface WedgeStyle {
+  lighter: string;
+  darker: string;
+  text: string;
+  border: string;
+  borderWidth: number;
+  /** Opacity of the border alone, if it should differ from the fill's. */
+  borderOpacity?: number;
+  /** Opacity of the label alone, if it should differ from the fill's. */
+  labelOpacity?: number;
+  glow?: { color: string; blur: number };
+}
+
+// Draws one wedge (fill, border and label) for item `index` starting at
+// `startAngle`, around the centre of a `size` x `size` square.
+function drawWedge(
+  targetCtx: CanvasRenderingContext2D,
+  size: number,
+  radius: number,
+  index: number,
+  startAngle: number,
+  style: WedgeStyle,
+): void {
+  const cx = size / 2;
+  const cy = size / 2;
+  const sliceAngle = (2 * Math.PI) / items.length;
+  const endAngle = startAngle + sliceAngle;
+
+  // --- Wedge fill (gradient: lighter near the hub, darker at the rim) ---
+  const gradient = targetCtx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  gradient.addColorStop(0, style.lighter);
+  gradient.addColorStop(1, style.darker);
+
+  targetCtx.beginPath();
+  targetCtx.moveTo(cx, cy);
+  targetCtx.arc(cx, cy, radius, startAngle, endAngle);
+  targetCtx.closePath();
+
+  targetCtx.save();
+  targetCtx.fillStyle = gradient;
+  if (style.glow) {
+    targetCtx.shadowColor = style.glow.color;
+    targetCtx.shadowBlur = style.glow.blur;
+    targetCtx.fill(); // Twice, so the halo is strong enough to read as a glow.
+  }
+  targetCtx.fill();
+  targetCtx.restore();
+
+  // --- Wedge border ---
+  targetCtx.save();
+  if (style.borderOpacity !== undefined) {
+    targetCtx.globalAlpha = style.borderOpacity;
+  }
+  targetCtx.strokeStyle = style.border;
+  targetCtx.lineWidth = style.borderWidth;
+  targetCtx.stroke();
+  targetCtx.restore();
+
+  // --- Label ---
+  const labelAngle = startAngle + sliceAngle / 2;
+  const labelRadius = radius * 0.65;
+  const lx = cx + Math.cos(labelAngle) * labelRadius;
+  const ly = cy + Math.sin(labelAngle) * labelRadius;
+
+  targetCtx.save();
+  if (style.labelOpacity !== undefined) {
+    targetCtx.globalAlpha = style.labelOpacity;
+  }
+  targetCtx.translate(lx, ly);
+  targetCtx.rotate(labelAngle);
+
+  targetCtx.font = `bold ${Math.max(11, Math.round(size / 28))}px Inter, system-ui, sans-serif`;
+  targetCtx.textAlign = "center";
+  targetCtx.textBaseline = "middle";
+  targetCtx.fillStyle = style.text;
+  targetCtx.fillText(items[index], 0, 0);
+
+  targetCtx.restore();
+}
+
 function drawWheel(
   targetCtx: CanvasRenderingContext2D,
   size: number,
+  radius: number,
   angleOffset: number,
   clearBackground = true,
 ): void {
   const cx = size / 2;
   const cy = size / 2;
-  const radius = size / 2 - 8;
 
   if (clearBackground) {
     targetCtx.clearRect(0, 0, size, size);
@@ -257,45 +372,13 @@ function drawWheel(
   const sliceAngle = (2 * Math.PI) / items.length;
 
   for (let i = 0; i < items.length; i++) {
-    const startAngle = angleOffset + i * sliceAngle;
-    const endAngle = startAngle + sliceAngle;
-
-    const wedge = palette[i];
-
-    // --- Wedge fill (gradient: lighter near the hub, darker at the rim) ---
-    const gradient = targetCtx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-    gradient.addColorStop(0, wedge.lighter);
-    gradient.addColorStop(1, wedge.darker);
-
-    targetCtx.beginPath();
-    targetCtx.moveTo(cx, cy);
-    targetCtx.arc(cx, cy, radius, startAngle, endAngle);
-    targetCtx.closePath();
-    targetCtx.fillStyle = gradient;
-    targetCtx.fill();
-
-    // --- Wedge border ---
-    targetCtx.strokeStyle = "rgba(0,0,0,0.35)";
-    targetCtx.lineWidth = 2;
-    targetCtx.stroke();
-
-    // --- Label ---
-    const labelAngle = startAngle + sliceAngle / 2;
-    const labelRadius = radius * 0.65;
-    const lx = cx + Math.cos(labelAngle) * labelRadius;
-    const ly = cy + Math.sin(labelAngle) * labelRadius;
-
-    targetCtx.save();
-    targetCtx.translate(lx, ly);
-    targetCtx.rotate(labelAngle);
-
-    targetCtx.font = `bold ${Math.max(11, Math.round(size / 28))}px Inter, system-ui, sans-serif`;
-    targetCtx.textAlign = "center";
-    targetCtx.textBaseline = "middle";
-    targetCtx.fillStyle = wedge.text;
-    targetCtx.fillText(items[i], 0, 0);
-
-    targetCtx.restore();
+    drawWedge(targetCtx, size, radius, i, angleOffset + i * sliceAngle, {
+      lighter: palette[i].lighter,
+      darker: palette[i].darker,
+      text: palette[i].text,
+      border: "rgba(0,0,0,0.35)",
+      borderWidth: 2,
+    });
   }
 
   // --- Outer ring ---
@@ -304,6 +387,63 @@ function drawWheel(
   targetCtx.strokeStyle = "rgba(255,255,255,0.2)";
   targetCtx.lineWidth = 4;
   targetCtx.stroke();
+}
+
+// Draws the highlight on top of an already drawn wheel: dims the whole wheel
+// as `amount` rises past SPIN_GLOW, then redraws the wedge at the pointer in
+// vivid colours with a halo. A wedge's glow fades in and out smoothly as it
+// moves through the pointer, so the glow travels with the wheel instead of
+// flicking between wedges. `amount` is 0 (nothing) to 1 (fully settled).
+function drawHighlight(
+  targetCtx: CanvasRenderingContext2D,
+  size: number,
+  radius: number,
+  angleOffset: number,
+  amount: number,
+  pixelRatio = 1,
+): void {
+  if (!HIGHLIGHT_ENABLED || amount <= 0 || radius <= 0 || items.length === 0) {
+    return;
+  }
+
+  const sliceAngle = (2 * Math.PI) / items.length;
+
+  const dim = Math.min(Math.max((amount - SPIN_GLOW) / (1 - SPIN_GLOW), 0), 1);
+  if (dim > 0) {
+    targetCtx.beginPath();
+    targetCtx.arc(size / 2, size / 2, radius, 0, 2 * Math.PI);
+    targetCtx.fillStyle = `rgba(17, 17, 27, ${HIGHLIGHT_DIM * dim})`;
+    targetCtx.fill();
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    // Angle from the pointer (at 0) to the middle of this wedge, in [-PI, PI).
+    const centre = angleOffset + (i + 0.5) * sliceAngle;
+    const fromPointer =
+      ((((centre + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) -
+      Math.PI;
+    const weight = Math.max(0, 1 - Math.abs(fromPointer) / sliceAngle);
+    if (weight === 0) continue;
+
+    const wedge: WedgeColors = palette[i];
+    targetCtx.save();
+    targetCtx.globalAlpha = Math.min(weight * amount, 1);
+    drawWedge(targetCtx, size, radius, i, angleOffset + i * sliceAngle, {
+      lighter: wedge.vividLighter,
+      darker: wedge.vividDarker,
+      // Same colour as the label underneath, drawn fully opaque, so it stays
+      // crisp while the vivid fill fades in and out behind it.
+      text: wedge.text,
+      labelOpacity: 1,
+      border: "rgba(255, 255, 255, 0.85)",
+      borderWidth: 3,
+      // The white border follows the pointer on its own, so it's crisp on the
+      // wedge in line with the arrow even while the glow is still gentle.
+      borderOpacity: Math.min(weight * Math.min(amount / SPIN_GLOW, 1), 1),
+      glow: { color: wedge.glow, blur: size * GLOW_BLUR * pixelRatio },
+    });
+    targetCtx.restore();
+  }
 }
 
 // Draws the same merged circle+flag hub shape as the live app's SVG button
@@ -454,7 +594,9 @@ function buildShareCard(winnerName: string): HTMLCanvasElement {
 
   cardCtx.save();
   cardCtx.translate(pad, pad);
-  drawWheel(cardCtx, wheelSize, rotation, false);
+  const cardRadius = wheelSize / 2 - 8;
+  drawWheel(cardCtx, wheelSize, cardRadius, rotation, false);
+  drawHighlight(cardCtx, wheelSize, cardRadius, rotation, 1);
   drawHubShape(cardCtx, wheelSize / 2, wheelSize / 2, wheelSize * 0.11);
   cardCtx.restore();
 
@@ -516,7 +658,7 @@ function getWheelCache(): HTMLCanvasElement {
     wheelCache.height = canvas.height;
     const cacheCtx = wheelCache.getContext("2d")!;
     cacheCtx.scale(dpr, dpr);
-    drawWheel(cacheCtx, wheelSize, 0);
+    drawWheel(cacheCtx, wheelSize, wheelRadius, 0);
   }
   return wheelCache;
 }
@@ -552,7 +694,19 @@ function render(): void {
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.rotate(displayRotation());
   ctx.drawImage(cache, -cache.width / 2, -cache.height / 2);
+
+  // The highlight changes every frame, so it's drawn live on top of the
+  // cached wheel (only a wedge or two plus a dim overlay, so it's cheap).
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawHighlight(ctx, wheelSize, wheelRadius, displayRotation(), highlight, dpr);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function setHighlightTarget(target: number): void {
+  if (!HIGHLIGHT_ENABLED || highlightTarget === target) return;
+  highlightTarget = target;
+  highlightTime = performance.now();
+  requestRender();
 }
 
 // Draws at most once per animation frame, and only when something changed.
@@ -573,6 +727,7 @@ function finishSpin(): void {
   void winnerEl.offsetWidth; // reflow so the pop-in animation restarts
   winnerEl.classList.add("show");
   fireConfetti();
+  setHighlightTarget(1);
 }
 
 // Starts and ends gently, so the final settle has no sudden push.
@@ -624,8 +779,18 @@ function frame(now: number): void {
     }
   }
 
+  // Ease the glow towards its target.
+  if (highlight !== highlightTarget) {
+    const elapsed = Math.max(now - highlightTime, 0);
+    highlightTime = now;
+    highlight +=
+      (highlightTarget - highlight) * (1 - Math.exp(-elapsed / GLOW_FADE_MS));
+    if (Math.abs(highlightTarget - highlight) < 0.002)
+      highlight = highlightTarget;
+  }
+
   render();
-  if (spinning) requestRender();
+  if (spinning || highlight !== highlightTarget) requestRender();
 }
 
 requestRender();
