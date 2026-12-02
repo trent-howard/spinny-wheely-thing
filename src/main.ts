@@ -28,11 +28,16 @@ const DEFAULT_OPTIONS = [
   "Yuki 🐇",
 ];
 
-// Initial speed in radians/frame and the friction factor applied each frame.
+// Initial speed in radians per 60fps frame, and the friction factor applied
+// per 60fps frame. The loop scales both by real elapsed time, so the spin
+// feels identical on 60Hz, 120Hz and 144Hz displays.
 const INITIAL_SPEED = 0.35;
 const FRICTION = 0.987;
-// Speed below which we consider the wheel stopped.
-const STOP_THRESHOLD = 0.0005;
+// Constant drag (radians per 60fps frame, squared) added on top of friction.
+// Friction alone decays exponentially, so the last few seconds are a crawl of
+// under a pixel per frame, which looks like stuttering. Constant drag brings
+// the wheel to a clean stop instead.
+const LINEAR_DRAG = 0.00002;
 
 const params = new URLSearchParams(window.location.search);
 let items: string[] =
@@ -65,11 +70,27 @@ const editError = document.querySelector<HTMLParagraphElement>("#edit-error")!;
 const saveBtn = document.querySelector<HTMLButtonElement>("#save-btn")!;
 const cancelBtn = document.querySelector<HTMLButtonElement>("#cancel-btn")!;
 
+// The wheel never changes while it spins, only its rotation does. So it is
+// drawn once into an offscreen cache and each frame just blits that image,
+// rotated. The cache is rebuilt only when the size or the options change.
+const MAX_DPR = 2; // Crisp on retina screens without a huge canvas.
+let wheelSize = 0; // CSS pixels
+let dpr = 1;
+let wheelCache: HTMLCanvasElement | null = null;
+let renderQueued = false;
+let lastFrameTime = 0;
+
 function resizeCanvas(): void {
   const size = Math.min(window.innerWidth, window.innerHeight) * 0.85;
-  canvas.width = size;
-  canvas.height = size;
+  dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+  wheelSize = size;
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  wheelCache = null;
   syncHubButton(size);
+  requestRender();
 }
 
 // The hub is a square box exactly matching its SVG circle (the flag renders
@@ -113,9 +134,11 @@ function triggerSpin(): void {
   if (spinning) return;
   spinning = true;
   velocity = INITIAL_SPEED;
+  lastFrameTime = performance.now();
   winnerEl.classList.remove("show");
   copyStatusEl.textContent = "";
   setButtonsDisabled(true);
+  requestRender();
 }
 
 hubBtn.addEventListener("click", triggerSpin);
@@ -177,6 +200,8 @@ saveBtn.addEventListener("click", () => {
   }
   items = parsed;
   palette = generateRainbowPalette(items.length);
+  wheelCache = null;
+  requestRender();
   saveOptionsToParams(items);
   setEditParam(false);
   editDialog.close();
@@ -315,6 +340,7 @@ const confettiCtx = confettiCanvas.getContext("2d")!;
 let confettiParticles: ConfettiParticle[] = [];
 let confettiRafId: number | null = null;
 let confettiStart = 0;
+let confettiLastTime = 0;
 
 function fireConfetti(): void {
   const rect = canvas.getBoundingClientRect();
@@ -340,6 +366,7 @@ function fireConfetti(): void {
   });
 
   confettiStart = performance.now();
+  confettiLastTime = confettiStart;
   if (confettiRafId === null) {
     confettiRafId = requestAnimationFrame(confettiTick);
   }
@@ -347,6 +374,7 @@ function fireConfetti(): void {
 
 function confettiTick(now: number): void {
   const elapsed = now - confettiStart;
+  confettiCtx.setTransform(1, 0, 0, 1, 0, 0);
   confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
 
   if (elapsed >= CONFETTI_DURATION) {
@@ -355,21 +383,28 @@ function confettiTick(now: number): void {
     return;
   }
 
-  const fade = 1 - elapsed / CONFETTI_DURATION;
+  // Particle motion is tuned per 60fps frame; scale by real elapsed time so
+  // it looks the same on high-refresh displays.
+  const steps = Math.min(
+    Math.max((now - confettiLastTime) / (1000 / 60), 0),
+    4,
+  );
+  confettiLastTime = now;
+
+  confettiCtx.globalAlpha = Math.max(1 - elapsed / CONFETTI_DURATION, 0);
 
   for (const p of confettiParticles) {
-    p.vy += CONFETTI_GRAVITY;
-    p.x += p.vx;
-    p.y += p.vy;
-    p.rotation += p.spin;
+    p.vy += CONFETTI_GRAVITY * steps;
+    p.x += p.vx * steps;
+    p.y += p.vy * steps;
+    p.rotation += p.spin * steps;
 
-    confettiCtx.save();
-    confettiCtx.globalAlpha = Math.max(fade, 0);
-    confettiCtx.translate(p.x, p.y);
-    confettiCtx.rotate(p.rotation);
+    // One setTransform per particle is much cheaper than save/restore.
+    const cos = Math.cos(p.rotation);
+    const sin = Math.sin(p.rotation);
+    confettiCtx.setTransform(cos, sin, -sin, cos, p.x, p.y);
     confettiCtx.fillStyle = p.color;
     confettiCtx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
-    confettiCtx.restore();
   }
 
   confettiRafId = requestAnimationFrame(confettiTick);
@@ -456,13 +491,49 @@ copyBtn.addEventListener("click", () => {
 
 // --- Animation loop ----------------------------------------------------------
 
-function tick(): void {
-  if (spinning) {
-    velocity *= FRICTION;
-    rotation = (rotation + velocity) % (2 * Math.PI);
+function getWheelCache(): HTMLCanvasElement {
+  if (!wheelCache) {
+    wheelCache = document.createElement("canvas");
+    wheelCache.width = canvas.width;
+    wheelCache.height = canvas.height;
+    const cacheCtx = wheelCache.getContext("2d")!;
+    cacheCtx.scale(dpr, dpr);
+    drawWheel(cacheCtx, wheelSize, 0);
+  }
+  return wheelCache;
+}
 
-    if (velocity < STOP_THRESHOLD) {
-      velocity = 0;
+function render(): void {
+  const cache = getWheelCache();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(rotation);
+  ctx.drawImage(cache, -cache.width / 2, -cache.height / 2);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// Draws at most once per animation frame, and only when something changed.
+// While the wheel is idle nothing is scheduled, so it uses no CPU.
+function requestRender(): void {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(frame);
+}
+
+function frame(now: number): void {
+  renderQueued = false;
+
+  if (spinning) {
+    // Elapsed time in 60fps frames, capped so a backgrounded tab doesn't
+    // jump the wheel when it wakes up.
+    const steps = Math.min(Math.max((now - lastFrameTime) / (1000 / 60), 0), 4);
+    lastFrameTime = now;
+
+    velocity = Math.max(velocity * FRICTION ** steps - LINEAR_DRAG * steps, 0);
+    rotation = (rotation + velocity * steps) % (2 * Math.PI);
+
+    if (velocity === 0) {
       spinning = false;
       setButtonsDisabled(false);
 
@@ -475,8 +546,8 @@ function tick(): void {
     }
   }
 
-  drawWheel(ctx, canvas.width, rotation);
-  requestAnimationFrame(tick);
+  render();
+  if (spinning) requestRender();
 }
 
-tick();
+requestRender();
