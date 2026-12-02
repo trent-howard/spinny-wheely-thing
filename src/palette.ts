@@ -87,10 +87,32 @@ function adjustColorLightness(hex: string, amount: number): string {
  * @param participants The number of participants.
  * @returns An array of objects, each containing `lighter`, `darker`, and `text` colors.
  */
-export function generateRainbowPalette(
-  participants: number,
-): { lighter: string; darker: string; text: string }[] {
-  const palette: { lighter: string; darker: string; text: string }[] = [];
+export interface WedgeColors {
+  lighter: string;
+  darker: string;
+  text: string;
+  /** More saturated, brighter shades used to highlight the wedge. */
+  vividLighter: string;
+  vividDarker: string;
+  /** Colour of the halo drawn around a highlighted wedge. */
+  glow: string;
+}
+
+/** Picks black or white text, whichever contrasts better with `background`. */
+function pickTextColor(background: string): string {
+  const blackContrast = getContrastRatio(background, "#000000");
+  const whiteContrast = getContrastRatio(background, "#ffffff");
+  return whiteContrast > blackContrast && whiteContrast >= 4.5
+    ? "#ffffff"
+    : blackContrast >= 4.5
+      ? "#000000"
+      : whiteContrast > blackContrast // Fallback: pick the better of the two if neither meets 4.5
+        ? "#ffffff"
+        : "#000000";
+}
+
+export function generateRainbowPalette(participants: number): WedgeColors[] {
+  const palette: WedgeColors[] = [];
   // Ensure at least one participant to avoid division by zero
   const numParticipants = Math.max(1, participants);
   const hueStep = 360 / numParticipants;
@@ -113,25 +135,20 @@ export function generateRainbowPalette(
     // or could be further darkened if needed.
     const darkerColor = baseColor;
 
-    // Determine text color (black or white) for best contrast against the lighter color.
-    // WCAG AA requires a contrast ratio of at least 4.5:1 for normal text.
-    // We'll aim for a ratio > 4.5:1.
-    const blackContrast = getContrastRatio(lighterColor, "#000000");
-    const whiteContrast = getContrastRatio(lighterColor, "#ffffff");
+    // Black or white label text, whichever has better contrast.
+    const textColor = pickTextColor(lighterColor);
 
-    const textColor =
-      whiteContrast > blackContrast && whiteContrast >= 4.5
-        ? "#ffffff"
-        : blackContrast >= 4.5
-          ? "#000000"
-          : whiteContrast > blackContrast // Fallback: pick the better of the two if neither meets 4.5
-            ? "#ffffff"
-            : "#000000";
+    // The highlighted look: fully saturated, with a brighter hub end.
+    const vividDarker = hslToHex(hue, 100, 58);
+    const vividLighter = adjustColorLightness(vividDarker, 0.3);
 
     palette.push({
       lighter: lighterColor,
       darker: darkerColor,
       text: textColor,
+      vividLighter,
+      vividDarker,
+      glow: hslToHex(hue, 100, 66),
     });
   }
   return palette;
@@ -142,12 +159,17 @@ export function generateRainbowPalette(
  * @param palette An array of palette objects { lighter, darker, text }.
  * @returns A random palette object from the array.
  */
-export function randomFromPalette(
-  palette: { lighter: string; darker: string; text: string }[],
-): { lighter: string; darker: string; text: string } {
+export function randomFromPalette(palette: WedgeColors[]): WedgeColors {
   if (!palette || palette.length === 0) {
     // Return a default object with black text and greyish colors if palette is empty
-    return { lighter: "#cccccc", darker: "#999999", text: "#000000" };
+    return {
+      lighter: "#cccccc",
+      darker: "#999999",
+      text: "#000000",
+      vividLighter: "#dddddd",
+      vividDarker: "#aaaaaa",
+      glow: "#ffffff",
+    };
   }
   const randomIndex = Math.floor(Math.random() * palette.length);
   return palette[randomIndex];
