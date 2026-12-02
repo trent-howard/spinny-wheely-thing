@@ -16,7 +16,7 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 - 🎉 **Confetti!** When the wheel stops, the winner gets a proper celebration in the wheel's own colours.
 - 📋 **Copy the champion.** Hit **Copy image** to grab a card showing the wheel and the winner. Paste it straight into Slack, Teams or whatever chat you use, so everyone can see exactly who won the spin. 🏆 If your browser won't let us touch the clipboard, we'll download the PNG instead.
 - 📱 **Works on phones too.** The wheel resizes to fit your screen.
-- 📦 **One-file build.** The production build is a single HTML file. Host it anywhere, or just double-click it.
+- 📦 **Optional one-file build.** Run `pnpm build:single` to get a single HTML file. Host it anywhere, or just double-click it.
 
 ## 🚀 Using it
 
@@ -52,6 +52,7 @@ You'll need [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/).
 pnpm install      # install dependencies
 pnpm dev          # start the dev server
 pnpm build        # type-check and make the production build in dist/
+pnpm build:single # same, but as one self-contained dist/index.html
 pnpm preview      # serve the production build
 pnpm lint         # run ESLint
 pnpm format       # tidy up with Prettier
@@ -66,11 +67,13 @@ pnpm format:check # check formatting (CI runs this too)
 | `src/main.ts`    | App logic: options, spinning, drawing, confetti, share |
 | `src/palette.ts` | Rainbow palette and contrast helpers                   |
 | `src/style.css`  | Styles                                                 |
-| `vite.config.ts` | Vite config, including the single-file build           |
+| `vite.config.ts` | Vite config, including the optional single-file build  |
 
 ## 📦 Building and hosting
 
-`pnpm build` writes a single, self-contained `dist/index.html`. The JavaScript and CSS are inlined and the paths are relative, so you don't need npm to run it. Copy the file to any static host, or just open it in a browser. 🎁
+`pnpm build` writes the normal build to `dist/`. The paths are relative, so you can host the folder anywhere. 🎁
+
+Want just one file? Run `pnpm build:single`. It writes a self-contained `dist/index.html` with the JavaScript and CSS inlined. Copy it to any static host, or just open it in a browser.
 
 The Inter font loads from Google Fonts. If you're offline it politely falls back to your system font. 🔤
 
