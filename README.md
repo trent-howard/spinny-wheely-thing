@@ -13,7 +13,7 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 - ✏️ **Pick your people.** Hit **Edit** and add up to 30 names, optionally with emojis.
 - 🔗 **Saved in the link.** Your names live in the URL, so bookmark it to reuse with your team or friends.
 - 🌈 **Rainbow colours, made to order.** Colours are generated from however many options you have, so 3 options or 30 options all look good. Labels flip between black and white for the best contrast, so everyone's name stays readable. 👀
-- 🎉 **Confetti and a glow!** The name under the pointer glows as the wheel turns, and when it stops the winner shines brighter than everything else, with a proper celebration in the wheel's own colours.
+- 🎉 **Confetti and a glow!** The name under the pointer glows as the wheel turns, and when it stops the winner shines brighter than everything else in a soft bloom of light, with a proper celebration in the wheel's own colours.
 - 📋 **Copy the champion.** Hit **Copy image** to grab a card showing the wheel and the winner. Paste it straight into Slack, Teams or whatever chat you use, so everyone can see exactly who won the spin. 🏆 If your browser won't let us touch the clipboard, we'll download the PNG instead.
 - 📱 **Made for phones.** Hold it upright and the wheel zooms in on the pointer side while it spins, so the names are big and the whole screen is used.
 - 📦 **Optional one-file build.** Run `pnpm build:single` to get a single HTML file. Host it anywhere, or just double-click it.
@@ -58,7 +58,7 @@ The look and feel is controlled by constants at the top of `src/main.ts`. Change
 | `HIGHLIGHT_ENABLED`  | `true`   | The glow, winner spotlight and dimming. Set to `false` for the plain wheel.           |
 | `SPIN_GLOW`          | `0.45`   | How strong the glow is while spinning, as a fraction of the final glow.               |
 | `HIGHLIGHT_DIM`      | `0.4`    | How much the rest of the wheel darkens once a winner is chosen (0 to 1).              |
-| `GLOW_BLUR`          | `0.04`   | Halo width as a fraction of the wheel's size.                                         |
+| `GLOW_BLUR`          | `0.06`   | How far the glow reaches, as a fraction of the wheel's size.                          |
 | `GLOW_FADE_MS`       | `200`    | How quickly the glow fades in and out, in milliseconds.                               |
 | `PHONE_ZOOM_ENABLED` | `true`   | Zoom in on the right-hand side of the wheel while spinning on a portrait phone.       |
 | `PHONE_ZOOM_MS`      | `700`    | How long the zoom in and out takes, in milliseconds.                                  |
