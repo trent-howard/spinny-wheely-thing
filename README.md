@@ -19,6 +19,16 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 - 📱 **Made for phones.** Hold it upright and the wheel zooms in on the pointer side while it spins, so the names are big and the whole screen is used.
 - 📦 **Optional one-file build.** Run `pnpm build:single` to get a single HTML file. Host it anywhere, or just double-click it.
 
+## 📸 See it in action
+
+Here is what **Copy image** gives you for three different wheels, ready to paste into a chat. The winner glows while everything else dims back.
+
+| The default names                                                   | Lunch options                                              | Very long names                                                        |
+| ------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| <img src="docs/images/default-names.png" alt="The default wheel" /> | <img src="docs/images/foods.png" alt="A wheel of foods" /> | <img src="docs/images/long-names.png" alt="A wheel with long names" /> |
+
+Long names shrink, wrap onto extra lines and only then truncate, so nothing spills out of its wedge. The winner caption wraps too, so the full name is always shown.
+
 ## 🚀 Using it
 
 ### Picking your people 🧑‍🤝‍🧑
