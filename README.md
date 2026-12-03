@@ -11,6 +11,7 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 
 - 🎯 **Spin to pick.** Smack the big hub (or the **Spin** button) and the wheel whooshes round, slows down with a satisfying bit of friction, and lands on a winner. The pointer lives on the right-hand side.
 - ✏️ **Pick your people.** Hit **Edit** and add up to 30 names, optionally with emojis.
+- 🔠 **Long names behave.** Names run from the hub out to the rim. A long one shrinks to fit, wraps onto two lines when the wedge is wide enough, and as a last resort ends in an ellipsis. The winner panel always shows the full name.
 - 🔗 **Saved in the link.** Your names live in the URL, so bookmark it to reuse with your team or friends.
 - 🌈 **Rainbow colours, made to order.** Colours are generated from however many options you have, so 3 options or 30 options all look good. Labels flip between black and white for the best contrast, so everyone's name stays readable. 👀
 - 🎉 **Confetti and a glow!** The name under the pointer glows as the wheel turns, and when it stops the winner shines brighter than everything else in a soft bloom of light, with a proper celebration in the wheel's own colours.
