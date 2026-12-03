@@ -35,7 +35,11 @@ const DEFAULT_OPTIONS = [
 // Initial speed in radians per 60fps frame, and the friction factor applied
 // per 60fps frame. The loop scales both by real elapsed time, so the spin
 // feels identical on 60Hz, 120Hz and 144Hz displays.
-const INITIAL_SPEED = 0.35;
+// Each spin picks a random speed in this range. The range must cover more than
+// one full turn of travel (exactly 2 turns here), otherwise the winner becomes
+// predictable from the previous one.
+const MIN_SPEED = 0.28;
+const MAX_SPEED = 0.4465;
 const FRICTION = 0.987;
 // Constant drag (radians per 60fps frame, squared) added on top of friction.
 // Friction alone decays exponentially, so the last few seconds are a crawl of
@@ -63,10 +67,24 @@ const HIGHLIGHT_ENABLED = true;
 const SPIN_GLOW = 0.45;
 // How much the rest of the wheel darkens once it has stopped (0 to 1).
 const HIGHLIGHT_DIM = 0.4;
-// Halo radius as a fraction of the wheel's size.
+// Halo width as a fraction of the wheel's size.
 const GLOW_BLUR = 0.04;
 // How quickly the glow fades in and out, in milliseconds.
 const GLOW_FADE_MS = 200;
+
+// Phone zoom: on a portrait phone the wheel is small while it waits, and
+// zooms in on its right-hand side (the part with the pointer) when you spin,
+// using the full height above the buttons. It zooms back out when you close
+// the winner or tap Edit. Set to false to keep the wheel one size.
+const PHONE_ZOOM_ENABLED = true;
+// How long the zoom takes, in milliseconds.
+const PHONE_ZOOM_MS = 700;
+// Space kept around the zoomed wheel, in pixels.
+const PHONE_ZOOM_PAD = 12;
+// Screens counted as portrait phones.
+const phoneQuery = window.matchMedia(
+  "(max-width: 600px) and (orientation: portrait)",
+);
 
 const params = new URLSearchParams(window.location.search);
 let items: string[] =
@@ -79,6 +97,9 @@ let palette = generateRainbowPalette(items.length);
 
 // --- Canvas & button setup ---------------------------------------------------
 
+const wheelWrap = document.querySelector<HTMLDivElement>("#wheel-wrap")!;
+const stage = document.querySelector<HTMLDivElement>("#stage")!;
+const btnRow = document.querySelector<HTMLDivElement>("#btn-row")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#wheel")!;
 const ctx = canvas.getContext("2d")!;
 const hubBtn = document.querySelector<HTMLButtonElement>("#hub-btn")!;
@@ -110,24 +131,112 @@ let wheelCache: HTMLCanvasElement | null = null;
 let renderQueued = false;
 let lastFrameTime = 0;
 
+// Whether this is a portrait phone, and whether it's zoomed in right now.
+let compact = false;
+let zoomed = false;
+// The stage's CSS transform for each view, worked out in resizeCanvas.
+let overviewTransform = "translate(-50%, -50%)";
+let zoomedTransform = "translate(-50%, -50%)";
+
+function applyStageTransform(animate: boolean): void {
+  if (!animate) stage.style.transition = "none";
+  stage.style.transform =
+    compact && zoomed ? zoomedTransform : overviewTransform;
+  if (!animate) {
+    void stage.offsetWidth; // flush so the jump isn't animated
+    stage.style.transition = "";
+  }
+}
+
+function setZoom(next: boolean): void {
+  zoomed = next && compact;
+  document.body.classList.toggle("zoomed", zoomed);
+  applyStageTransform(true);
+}
+
+// What the last layout was worked out from, so a resize that changes nothing
+// (they often arrive in pairs) doesn't reallocate the canvases.
+let layoutKey = "";
+
 function resizeCanvas(): void {
-  // A little bigger with the highlight on, to leave room around the wheel for
-  // the glow; the original size when it's off.
-  const size =
+  // Where the buttons sit decides how tall the zoomed wheel can be. They are
+  // pinned to the bottom on phones, so this moves when the browser's toolbar
+  // shows or hides.
+  document.body.classList.toggle(
+    "compact",
+    PHONE_ZOOM_ENABLED && phoneQuery.matches,
+  );
+  const controlsTop = btnRow.getBoundingClientRect().top;
+  const key = [
+    window.innerWidth,
+    window.innerHeight,
+    Math.round(controlsTop),
+    window.devicePixelRatio,
+  ].join();
+  if (key === layoutKey) return;
+  layoutKey = key;
+
+  // Leave room around the wheel for the glow so it isn't clipped by the edge
+  // of the canvas. With the highlight off the wheel nearly fills the canvas.
+  const marginRatio = HIGHLIGHT_ENABLED ? GLOW_BLUR * 1.2 : 0;
+  const marginFor = (size: number) => Math.max(8, size * marginRatio);
+
+  // The size the wheel takes up in the page at rest. A little bigger with the
+  // highlight on, to leave room for the glow.
+  const restSize =
     Math.min(window.innerWidth, window.innerHeight) *
     (HIGHLIGHT_ENABLED ? 0.88 : 0.85);
+  const restDiameter = restSize - 2 * marginFor(restSize);
+
+  compact = PHONE_ZOOM_ENABLED && phoneQuery.matches;
+  document.body.classList.toggle("compact", compact);
+  if (!compact && zoomed) {
+    zoomed = false;
+    document.body.classList.remove("zoomed");
+  }
+  wheelWrap.style.width = `${restSize}px`;
+  wheelWrap.style.height = `${restSize}px`;
+  stage.style.transitionDuration = `${PHONE_ZOOM_MS}ms`;
+
+  let size = restSize;
+  if (compact) {
+    // The zoomed wheel is as tall as the space above the buttons. The canvas
+    // is drawn at that size and scaled down for the resting view, so the
+    // zoomed view is sharp.
+    const zoomedDiameter = controlsTop - 2 * PHONE_ZOOM_PAD;
+    size =
+      marginRatio > 0
+        ? zoomedDiameter / (1 - 2 * marginRatio)
+        : zoomedDiameter + 16;
+  }
+
   dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
   wheelSize = size;
-  // Leave room around the wheel for the glow so it isn't clipped by the edge
-  // of the canvas.
-  const margin = HIGHLIGHT_ENABLED ? Math.max(8, size * GLOW_BLUR * 1.2) : 8;
-  wheelRadius = size / 2 - margin;
+  wheelRadius = size / 2 - marginFor(size);
   canvas.width = Math.round(size * dpr);
   canvas.height = Math.round(size * dpr);
   canvas.style.width = `${size}px`;
   canvas.style.height = `${size}px`;
+  stage.style.width = `${size}px`;
+  stage.style.height = `${size}px`;
   wheelCache = null;
   syncHubButton(wheelRadius * 2);
+
+  overviewTransform = compact
+    ? `translate(-50%, -50%) scale(${restDiameter / (wheelRadius * 2)})`
+    : "translate(-50%, -50%)";
+  if (compact) {
+    // Slide the wheel so its right edge sits at the right of the screen and it
+    // is centred in the space above the buttons. The hub ends up mostly off
+    // the left edge, with the pointer still in view.
+    const wrap = wheelWrap.getBoundingClientRect();
+    const targetX = window.innerWidth - 6 - wheelRadius;
+    const targetY = PHONE_ZOOM_PAD + (controlsTop - 2 * PHONE_ZOOM_PAD) / 2;
+    const dx = targetX - (wrap.left + wrap.width / 2);
+    const dy = targetY - (wrap.top + wrap.height / 2);
+    zoomedTransform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+  applyStageTransform(false);
   requestRender();
 }
 
@@ -144,6 +253,10 @@ function syncHubButton(size: number): void {
 
 resizeCanvas();
 new ResizeObserver(resizeCanvas).observe(document.body);
+// The browser toolbar showing or hiding on a phone changes the window's height
+// without always changing the body's, so listen for that too.
+window.addEventListener("resize", resizeCanvas);
+window.visualViewport?.addEventListener("resize", resizeCanvas);
 
 // --- Spin state --------------------------------------------------------------
 
@@ -183,9 +296,10 @@ function getWinner(): string {
 function triggerSpin(): void {
   if (spinning) return;
   spinning = true;
-  velocity = INITIAL_SPEED;
+  velocity = MIN_SPEED + Math.random() * (MAX_SPEED - MIN_SPEED);
   lastFrameTime = performance.now();
   setHighlightTarget(SPIN_GLOW);
+  setZoom(true);
   winnerEl.classList.remove("show");
   copyStatusEl.textContent = "";
   setButtonsDisabled(true);
@@ -233,6 +347,7 @@ function saveOptionsToParams(newItems: string[]): void {
 }
 
 editBtn.addEventListener("click", () => {
+  setZoom(false);
   optionsInput.value = items.join("\n");
   editError.textContent = "";
   editDialog.showModal();
@@ -284,7 +399,8 @@ interface WedgeStyle {
   borderOpacity?: number;
   /** Opacity of the label alone, if it should differ from the fill's. */
   labelOpacity?: number;
-  glow?: { color: string; blur: number };
+  /** A halo around the wedge, `width` pixels wide. */
+  glow?: { color: string; width: number };
 }
 
 // Draws one wedge (fill, border and label) for item `index` starting at
@@ -312,13 +428,26 @@ function drawWedge(
   targetCtx.arc(cx, cy, radius, startAngle, endAngle);
   targetCtx.closePath();
 
+  // The halo is layers of ever wider, fainter strokes around the outline,
+  // drawn under the fill. (Canvas shadowBlur looks like this too, but Safari
+  // sizes and positions it differently on a scaled canvas, which smeared the
+  // glow over the neighbouring wedges.)
+  if (style.glow) {
+    const layers = 16;
+    targetCtx.save();
+    targetCtx.globalAlpha *= 0.05;
+    targetCtx.strokeStyle = style.glow.color;
+    targetCtx.lineJoin = "round";
+    for (let layer = layers; layer >= 1; layer--) {
+      // The stroke straddles the outline, so only half its width is outside.
+      targetCtx.lineWidth = 2 * style.glow.width * (layer / layers);
+      targetCtx.stroke();
+    }
+    targetCtx.restore();
+  }
+
   targetCtx.save();
   targetCtx.fillStyle = gradient;
-  if (style.glow) {
-    targetCtx.shadowColor = style.glow.color;
-    targetCtx.shadowBlur = style.glow.blur;
-    targetCtx.fill(); // Twice, so the halo is strong enough to read as a glow.
-  }
   targetCtx.fill();
   targetCtx.restore();
 
@@ -400,7 +529,6 @@ function drawHighlight(
   radius: number,
   angleOffset: number,
   amount: number,
-  pixelRatio = 1,
 ): void {
   if (!HIGHLIGHT_ENABLED || amount <= 0 || radius <= 0 || items.length === 0) {
     return;
@@ -440,7 +568,7 @@ function drawHighlight(
       // The white border follows the pointer on its own, so it's crisp on the
       // wedge in line with the arrow even while the glow is still gentle.
       borderOpacity: Math.min(weight * Math.min(amount / SPIN_GLOW, 1), 1),
-      glow: { color: wedge.glow, blur: size * GLOW_BLUR * pixelRatio },
+      glow: { color: wedge.glow, width: size * GLOW_BLUR },
     });
     targetCtx.restore();
   }
@@ -502,7 +630,9 @@ let confettiLastTime = 0;
 
 function fireConfetti(): void {
   const rect = canvas.getBoundingClientRect();
-  const originX = rect.left + rect.width / 2;
+  // When zoomed the wheel's centre is off-screen, so burst from the winner.
+  const shownRadius = wheelRadius * (rect.width / wheelSize);
+  const originX = rect.left + rect.width / 2 + (zoomed ? shownRadius * 0.6 : 0);
   const originY = rect.top + rect.height / 2;
 
   confettiCanvas.width = window.innerWidth;
@@ -616,6 +746,7 @@ function buildShareCard(winnerName: string): HTMLCanvasElement {
 }
 
 winnerCloseBtn.addEventListener("click", () => {
+  setZoom(false);
   winnerEl.classList.remove("show");
 });
 
@@ -698,7 +829,7 @@ function render(): void {
   // The highlight changes every frame, so it's drawn live on top of the
   // cached wheel (only a wedge or two plus a dim overlay, so it's cheap).
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawHighlight(ctx, wheelSize, wheelRadius, displayRotation(), highlight, dpr);
+  drawHighlight(ctx, wheelSize, wheelRadius, displayRotation(), highlight);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
