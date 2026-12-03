@@ -67,8 +67,9 @@ const HIGHLIGHT_ENABLED = true;
 const SPIN_GLOW = 0.45;
 // How much the rest of the wheel darkens once it has stopped (0 to 1).
 const HIGHLIGHT_DIM = 0.4;
-// Halo width as a fraction of the wheel's size.
-const GLOW_BLUR = 0.04;
+// How far the glow reaches beyond the wedge, as a fraction of the wheel's
+// size. It also sets the margin left around the wheel so the glow isn't cut off.
+const GLOW_BLUR = 0.06;
 // How quickly the glow fades in and out, in milliseconds.
 const GLOW_FADE_MS = 200;
 
@@ -395,12 +396,12 @@ interface WedgeStyle {
   text: string;
   border: string;
   borderWidth: number;
-  /** Opacity of the border alone, if it should differ from the fill's. */
-  borderOpacity?: number;
   /** Opacity of the label alone, if it should differ from the fill's. */
   labelOpacity?: number;
-  /** A halo around the wedge, `width` pixels wide. */
-  glow?: { color: string; width: number };
+  /** Warm the wedge toward white as it nears the rim, like a bulb behind it. */
+  core?: boolean;
+  /** Called after the fill and border, before the label is drawn. */
+  beforeLabel?: () => void;
 }
 
 // Draws one wedge (fill, border and label) for item `index` starting at
@@ -428,38 +429,36 @@ function drawWedge(
   targetCtx.arc(cx, cy, radius, startAngle, endAngle);
   targetCtx.closePath();
 
-  // The halo is layers of ever wider, fainter strokes around the outline,
-  // drawn under the fill. (Canvas shadowBlur looks like this too, but Safari
-  // sizes and positions it differently on a scaled canvas, which smeared the
-  // glow over the neighbouring wedges.)
-  if (style.glow) {
-    const layers = 16;
-    targetCtx.save();
-    targetCtx.globalAlpha *= 0.05;
-    targetCtx.strokeStyle = style.glow.color;
-    targetCtx.lineJoin = "round";
-    for (let layer = layers; layer >= 1; layer--) {
-      // The stroke straddles the outline, so only half its width is outside.
-      targetCtx.lineWidth = 2 * style.glow.width * (layer / layers);
-      targetCtx.stroke();
-    }
-    targetCtx.restore();
-  }
-
   targetCtx.save();
   targetCtx.fillStyle = gradient;
   targetCtx.fill();
   targetCtx.restore();
 
+  if (style.core) {
+    const warm = targetCtx.createRadialGradient(
+      cx,
+      cy,
+      radius * 0.25,
+      cx,
+      cy,
+      radius,
+    );
+    warm.addColorStop(0, "rgba(255, 255, 255, 0)");
+    warm.addColorStop(1, "rgba(255, 255, 255, 0.4)");
+    targetCtx.save();
+    targetCtx.fillStyle = warm;
+    targetCtx.fill();
+    targetCtx.restore();
+  }
+
   // --- Wedge border ---
   targetCtx.save();
-  if (style.borderOpacity !== undefined) {
-    targetCtx.globalAlpha = style.borderOpacity;
-  }
   targetCtx.strokeStyle = style.border;
   targetCtx.lineWidth = style.borderWidth;
   targetCtx.stroke();
   targetCtx.restore();
+
+  style.beforeLabel?.();
 
   // --- Label ---
   const labelAngle = startAngle + sliceAngle / 2;
@@ -518,6 +517,184 @@ function drawWheel(
   targetCtx.stroke();
 }
 
+// --- Winner bloom ------------------------------------------------------------
+// The glow is a bloom: a wedge-shaped light blurred at three sizes and added
+// together, so it fades smoothly with no edge. It is built once as a white
+// sprite (per wedge count and wheel proportions) at a fixed reference size,
+// then tinted with the wedge's colour and rotated into place each frame. It
+// avoids shadowBlur and ctx.filter, which Safari handles differently.
+
+const BLOOM_REF = 1024;
+// [halving steps, blur radius at that size, strength]
+const BLOOM_LEVELS: [number, number, number][] = [
+  [0, 4, 0.9],
+  [1, 5, 1],
+  [2, 6, 1],
+  [3, 6, 0.9],
+];
+const bloomSprites = new Map<string, HTMLCanvasElement>();
+let bloomScratch: HTMLCanvasElement | null = null;
+
+function makeCanvas(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+// Blurs the alpha channel of a (white) canvas with three box blurs.
+function blurAlpha(c: HTMLCanvasElement, r: number): void {
+  const w = c.width;
+  const h = c.height;
+  const cctx = c.getContext("2d")!;
+  const image = cctx.getImageData(0, 0, w, h);
+  const a = new Float32Array(w * h);
+  const b = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) a[i] = image.data[i * 4 + 3];
+  const k = 2 * r + 1;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < h; y++) {
+      let sum = 0;
+      for (let i = -r; i <= r; i++)
+        sum += a[y * w + Math.min(Math.max(i, 0), w - 1)];
+      for (let x = 0; x < w; x++) {
+        b[y * w + x] = sum / k;
+        sum +=
+          a[y * w + Math.min(x + r + 1, w - 1)] - a[y * w + Math.max(x - r, 0)];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let i = -r; i <= r; i++)
+        sum += b[Math.min(Math.max(i, 0), h - 1) * w + x];
+      for (let y = 0; y < h; y++) {
+        a[y * w + x] = sum / k;
+        sum +=
+          b[Math.min(y + r + 1, h - 1) * w + x] - b[Math.max(y - r, 0) * w + x];
+      }
+    }
+  }
+  for (let i = 0; i < w * h; i++) {
+    image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = 255;
+    image.data[i * 4 + 3] = Math.round(a[i]);
+  }
+  cctx.putImageData(image, 0, 0);
+}
+
+// A copy of `src` made `steps` times smaller by repeated halving.
+function shrink(src: HTMLCanvasElement, steps: number): HTMLCanvasElement {
+  let cur = src;
+  for (let i = 0; i < steps; i++) {
+    const next = makeCanvas(cur.width / 2, cur.height / 2);
+    const nctx = next.getContext("2d")!;
+    nctx.imageSmoothingQuality = "high";
+    nctx.drawImage(cur, 0, 0, next.width, next.height);
+    cur = next;
+  }
+  return cur;
+}
+
+// Scales `src` up to the reference size by repeated doubling, which keeps it
+// smooth.
+function grow(src: HTMLCanvasElement): HTMLCanvasElement {
+  let cur = src;
+  while (cur.width < BLOOM_REF) {
+    const next = makeCanvas(
+      Math.min(cur.width * 2, BLOOM_REF),
+      Math.min(cur.height * 2, BLOOM_REF),
+    );
+    const nctx = next.getContext("2d")!;
+    nctx.imageSmoothingQuality = "high";
+    nctx.drawImage(cur, 0, 0, next.width, next.height);
+    cur = next;
+  }
+  return cur;
+}
+
+// The bloom of a wedge centred on the pointer, as a white sprite. `ratio` is
+// the wheel's radius as a fraction of the canvas size.
+function getBloomSprite(count: number, ratio: number): HTMLCanvasElement {
+  const key = `${count}|${ratio.toFixed(4)}`;
+  const cached = bloomSprites.get(key);
+  if (cached) return cached;
+
+  const lit = makeCanvas(BLOOM_REF, BLOOM_REF);
+  const lctx = lit.getContext("2d")!;
+  const half = BLOOM_REF / 2;
+  const slice = (2 * Math.PI) / count;
+  lctx.fillStyle = "#fff";
+  lctx.beginPath();
+  lctx.moveTo(half, half);
+  lctx.arc(half, half, BLOOM_REF * ratio, -slice / 2, slice / 2);
+  lctx.closePath();
+  lctx.fill();
+
+  const sprite = makeCanvas(BLOOM_REF, BLOOM_REF);
+  const sctx = sprite.getContext("2d")!;
+  sctx.globalCompositeOperation = "lighter";
+  for (const [steps, radius, strength] of BLOOM_LEVELS) {
+    const small = shrink(lit, steps);
+    blurAlpha(small, radius);
+    sctx.globalAlpha = strength;
+    sctx.drawImage(grow(small), 0, 0);
+  }
+
+  // Roll the glow off over the margin outside the wheel so it has faded to
+  // nothing by the time it reaches the edge of the canvas.
+  const inner = BLOOM_REF * ratio;
+  const reach = (BLOOM_REF / 2 - inner) * 0.98;
+  if (reach > 1) {
+    const fade = sctx.createRadialGradient(
+      half,
+      half,
+      inner,
+      half,
+      half,
+      inner + reach,
+    );
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      fade.addColorStop(t, `rgba(0, 0, 0, ${1 - t * t * (3 - 2 * t)})`);
+    }
+    sctx.globalAlpha = 1;
+    sctx.globalCompositeOperation = "destination-in";
+    sctx.fillStyle = fade;
+    sctx.fillRect(0, 0, BLOOM_REF, BLOOM_REF);
+  }
+
+  if (bloomSprites.size >= 4) bloomSprites.clear();
+  bloomSprites.set(key, sprite);
+  return sprite;
+}
+
+// Adds the bloom of the wedge whose centre is `angle` away from the pointer.
+function drawBloom(
+  targetCtx: CanvasRenderingContext2D,
+  size: number,
+  radius: number,
+  angle: number,
+  color: string,
+  alpha: number,
+): void {
+  const sprite = getBloomSprite(items.length, radius / size);
+  bloomScratch ??= makeCanvas(BLOOM_REF, BLOOM_REF);
+  const bctx = bloomScratch.getContext("2d")!;
+  bctx.globalCompositeOperation = "source-over";
+  bctx.clearRect(0, 0, BLOOM_REF, BLOOM_REF);
+  bctx.drawImage(sprite, 0, 0);
+  bctx.globalCompositeOperation = "source-in";
+  bctx.fillStyle = color;
+  bctx.fillRect(0, 0, BLOOM_REF, BLOOM_REF);
+
+  targetCtx.save();
+  targetCtx.translate(size / 2, size / 2);
+  targetCtx.rotate(angle);
+  targetCtx.globalAlpha = alpha;
+  targetCtx.globalCompositeOperation = "screen";
+  targetCtx.drawImage(bloomScratch, -size / 2, -size / 2, size, size);
+  targetCtx.restore();
+}
+
 // Draws the highlight on top of an already drawn wheel: dims the whole wheel
 // as `amount` rises past SPIN_GLOW, then redraws the wedge at the pointer in
 // vivid colours with a halo. A wedge's glow fades in and out smoothly as it
@@ -554,8 +731,10 @@ function drawHighlight(
     if (weight === 0) continue;
 
     const wedge: WedgeColors = palette[i];
+    const strength = Math.min(weight * amount, 1);
+    drawBloom(targetCtx, size, radius, fromPointer, wedge.glow, strength);
     targetCtx.save();
-    targetCtx.globalAlpha = Math.min(weight * amount, 1);
+    targetCtx.globalAlpha = strength;
     drawWedge(targetCtx, size, radius, i, angleOffset + i * sliceAngle, {
       lighter: wedge.vividLighter,
       darker: wedge.vividDarker,
@@ -563,12 +742,23 @@ function drawHighlight(
       // crisp while the vivid fill fades in and out behind it.
       text: wedge.text,
       labelOpacity: 1,
-      border: "rgba(255, 255, 255, 0.85)",
-      borderWidth: 3,
-      // The white border follows the pointer on its own, so it's crisp on the
-      // wedge in line with the arrow even while the glow is still gentle.
-      borderOpacity: Math.min(weight * Math.min(amount / SPIN_GLOW, 1), 1),
-      glow: { color: wedge.glow, width: size * GLOW_BLUR },
+      border: "rgba(0, 0, 0, 0)",
+      borderWidth: 0,
+      core: true,
+      // A touch of the bloom over the wedge itself so it glows from within.
+      // Under the label so the name stays crisp.
+      beforeLabel: () => {
+        targetCtx.save();
+        drawBloom(
+          targetCtx,
+          size,
+          radius,
+          fromPointer,
+          wedge.glow,
+          strength * 0.35,
+        );
+        targetCtx.restore();
+      },
     });
     targetCtx.restore();
   }
