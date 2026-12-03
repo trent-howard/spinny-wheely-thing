@@ -446,13 +446,14 @@ function layoutLabel(
   const whole = width(text);
   if (whole <= length) return { lines: [text], fontSize: baseFont };
 
-  // 1. Shrink to fit on one line.
+  // Candidate layouts: one shrunk line, or two or three lines split at spaces
+  // and after hyphens so they balance best. The largest text wins, but every
+  // extra line has to earn its place by being clearly bigger.
+  const candidates: LabelLayout[] = [];
   if (fit(whole) >= LABEL_MIN_SCALE) {
-    return { lines: [text], fontSize: baseFont * fit(whole) };
+    candidates.push({ lines: [text], fontSize: baseFont * fit(whole) });
   }
 
-  // 2. Two or three lines, split at spaces and after hyphens so the lines
-  //    balance best. Fewer lines are preferred.
   const [name, emoji] = splitEmoji(text);
   const tokens = name.trim().match(/\S+?(?:-|(?=\s)|$)\s*/g) ?? [name];
   for (const count of [2, 3]) {
@@ -484,9 +485,14 @@ function layoutLabel(
       scale >= LABEL_MIN_SCALE &&
       fontSize * (count * 1.1 + 0.2) <= thickness
     ) {
-      return { lines: best.lines, fontSize };
+      candidates.push({ lines: best.lines, fontSize });
     }
   }
+
+  const score = (l: LabelLayout) =>
+    l.fontSize / (1 + 0.12 * (l.lines.length - 1));
+  const chosen = candidates.sort((x, y) => score(y) - score(x))[0];
+  if (chosen) return chosen;
 
   // 3. Smallest size on one line, with the name cut short.
   const fontSize = baseFont * LABEL_MIN_SCALE;
@@ -979,14 +985,50 @@ function confettiTick(now: number): void {
 
 // --- Shareable winner card -------------------------------------------------
 
+const CARD_NAME_FONT = "bold {size}px Inter, system-ui, sans-serif";
+
+// Picks the largest font size at which the winner's name fits the card,
+// wrapping onto up to two lines (three at smaller sizes) instead of squashing.
+function layoutCardName(
+  c: CanvasRenderingContext2D,
+  name: string,
+  maxWidth: number,
+): { lines: string[]; fontSize: number } {
+  const tokens = `🎉 ${name}`.trim().match(/\S+?(?:-|(?=\s)|$)\s*/g) ?? [name];
+  let result = { lines: [`🎉 ${name}`], fontSize: 40 };
+  for (let size = 104; size >= 40; size -= 4) {
+    c.font = CARD_NAME_FONT.replace("{size}", String(size));
+    const lines: string[] = [];
+    let line = "";
+    for (const token of tokens) {
+      if (line && c.measureText((line + token).trimEnd()).width > maxWidth) {
+        lines.push(line.trimEnd());
+        line = token;
+      } else {
+        line += token;
+      }
+    }
+    lines.push(line.trimEnd());
+    result = { lines, fontSize: size };
+    const fits = lines.every((l) => c.measureText(l).width <= maxWidth);
+    if (fits && lines.length <= (size >= 72 ? 2 : 3)) break;
+  }
+  return result;
+}
+
 function buildShareCard(winnerName: string): HTMLCanvasElement {
   const width = 800;
   const pad = 28;
   const wheelSize = width - pad * 2;
   const textGap = 20;
   const labelHeight = 34;
-  const nameHeight = 128;
   const bottomPad = 32;
+  const measureCtx = document.createElement("canvas").getContext("2d")!;
+  const name = layoutCardName(measureCtx, winnerName, width - pad * 2);
+  const nameHeight = Math.max(
+    128,
+    Math.round(name.lines.length * name.fontSize * 1.15) + 10,
+  );
   const height =
     pad + wheelSize + textGap + labelHeight + nameHeight + bottomPad;
 
@@ -1016,10 +1058,12 @@ function buildShareCard(winnerName: string): HTMLCanvasElement {
   cardCtx.font = "700 24px Inter, system-ui, sans-serif";
   cardCtx.fillText("WINNER", width / 2, textY);
 
-  textY += nameHeight * 0.75;
+  textY += labelHeight * 0.3 + name.fontSize * 0.92;
   cardCtx.fillStyle = "#cba6f7";
-  cardCtx.font = "bold 104px Inter, system-ui, sans-serif";
-  cardCtx.fillText(`🎉 ${winnerName}`, width / 2, textY, width - pad * 2);
+  cardCtx.font = CARD_NAME_FONT.replace("{size}", String(name.fontSize));
+  name.lines.forEach((line, i) => {
+    cardCtx.fillText(line, width / 2, textY + i * name.fontSize * 1.15);
+  });
 
   return card;
 }
