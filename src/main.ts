@@ -129,6 +129,7 @@ let wheelSize = 0; // CSS pixels: the whole canvas, wheel plus glow room
 let wheelRadius = 0; // CSS pixels: the wheel itself
 let dpr = 1;
 let wheelCache: HTMLCanvasElement | null = null;
+let labelLayers: LabelLayers | null = null;
 let renderQueued = false;
 let lastFrameTime = 0;
 
@@ -221,6 +222,7 @@ function resizeCanvas(): void {
   stage.style.width = `${size}px`;
   stage.style.height = `${size}px`;
   wheelCache = null;
+  labelLayers = null;
   syncHubButton(wheelRadius * 2);
 
   overviewTransform = compact
@@ -368,6 +370,7 @@ saveBtn.addEventListener("click", () => {
   items = parsed;
   palette = generateRainbowPalette(items.length);
   wheelCache = null;
+  labelLayers = null;
   highlight = 0;
   highlightTarget = 0;
   requestRender();
@@ -402,6 +405,8 @@ interface WedgeStyle {
   core?: boolean;
   /** Called after the fill and border, before the label is drawn. */
   beforeLabel?: () => void;
+  /** Skip the label; it is drawn separately, live, so it is always crisp. */
+  noLabel?: boolean;
 }
 
 // --- Labels ------------------------------------------------------------------
@@ -431,7 +436,27 @@ function splitEmoji(text: string): [string, string] {
   return match && match[1] ? [match[1], match[2]] : [text, ""];
 }
 
+const labelLayouts = new Map<string, LabelLayout>();
+
+// Layouts are worked out for every name on every frame, so remember them.
 function layoutLabel(
+  c: CanvasRenderingContext2D,
+  text: string,
+  baseFont: number,
+  length: number,
+  thickness: number,
+): LabelLayout {
+  const key = `${baseFont}|${Math.round(length)}|${Math.round(thickness)}|${text}`;
+  let layout = labelLayouts.get(key);
+  if (!layout) {
+    if (labelLayouts.size > 200) labelLayouts.clear();
+    layout = computeLabelLayout(c, text, baseFont, length, thickness);
+    labelLayouts.set(key, layout);
+  }
+  return layout;
+}
+
+function computeLabelLayout(
   c: CanvasRenderingContext2D,
   text: string,
   baseFont: number,
@@ -563,12 +588,37 @@ function drawWedge(
 
   style.beforeLabel?.();
 
-  // --- Label ---
+  if (!style.noLabel) {
+    drawLabel(
+      targetCtx,
+      size,
+      radius,
+      index,
+      startAngle,
+      style.text,
+      style.labelOpacity,
+    );
+  }
+}
+
+// Draws the name for item `index` along its wedge, which starts at `startAngle`.
+function drawLabel(
+  targetCtx: CanvasRenderingContext2D,
+  size: number,
+  radius: number,
+  index: number,
+  startAngle: number,
+  color: string,
+  opacity?: number,
+): void {
+  const cx = size / 2;
+  const cy = size / 2;
+  const sliceAngle = (2 * Math.PI) / items.length;
   const labelAngle = startAngle + sliceAngle / 2;
 
   targetCtx.save();
-  if (style.labelOpacity !== undefined) {
-    targetCtx.globalAlpha = style.labelOpacity;
+  if (opacity !== undefined) {
+    targetCtx.globalAlpha = opacity;
   }
   targetCtx.translate(cx, cy);
   targetCtx.rotate(labelAngle);
@@ -585,7 +635,7 @@ function drawWedge(
   targetCtx.font = `bold ${label.fontSize}px ${LABEL_FONT}`;
   targetCtx.textAlign = "right";
   targetCtx.textBaseline = "middle";
-  targetCtx.fillStyle = style.text;
+  targetCtx.fillStyle = color;
   const lineHeight = label.fontSize * 1.1;
   label.lines.forEach((line, n) => {
     const y = (n - (label.lines.length - 1) / 2) * lineHeight;
@@ -601,6 +651,7 @@ function drawWheel(
   radius: number,
   angleOffset: number,
   clearBackground = true,
+  labels = true,
 ): void {
   const cx = size / 2;
   const cy = size / 2;
@@ -619,6 +670,7 @@ function drawWheel(
       text: palette[i].text,
       border: "rgba(0,0,0,0.35)",
       borderWidth: 2,
+      noLabel: !labels,
     });
   }
 
@@ -628,6 +680,82 @@ function drawWheel(
   targetCtx.strokeStyle = "rgba(255,255,255,0.2)";
   targetCtx.lineWidth = 4;
   targetCtx.stroke();
+}
+
+// The names, drawn once into transparent bitmaps at rotation 0: plain, and
+// dimmed the way the rest of the wheel is once a winner is picked. Rotating a
+// bitmap is much cheaper than drawing every name again each frame, which is
+// slow in Firefox.
+interface LabelLayers {
+  plain: HTMLCanvasElement;
+  dimmed: HTMLCanvasElement;
+}
+
+function makeLabelLayers(): LabelLayers {
+  const layer = (dim: number) => {
+    const layerCanvas = document.createElement("canvas");
+    layerCanvas.width = canvas.width;
+    layerCanvas.height = canvas.height;
+    const layerCtx = layerCanvas.getContext("2d")!;
+    layerCtx.scale(dpr, dpr);
+    drawLabels(layerCtx, wheelSize, wheelRadius, 0, dim);
+    return layerCanvas;
+  };
+  return { plain: layer(0), dimmed: layer(HIGHLIGHT_DIM) };
+}
+
+// Draws a name layer rotated to `angle`. Inside a clip if the caller set one.
+function blitLabelLayer(
+  targetCtx: CanvasRenderingContext2D,
+  layer: HTMLCanvasElement,
+  angle: number,
+  alpha: number,
+): void {
+  targetCtx.save();
+  targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+  targetCtx.globalAlpha = alpha;
+  targetCtx.translate(layer.width / 2, layer.height / 2);
+  targetCtx.rotate(angle);
+  targetCtx.drawImage(layer, -layer.width / 2, -layer.height / 2);
+  targetCtx.restore();
+}
+
+// Mixes a #rrggbb colour toward the colour the dimming overlay uses.
+function dimColor(hex: string, amount: number): string {
+  if (amount <= 0) return hex;
+  const target = [17, 17, 27];
+  const channel = (i: number) =>
+    Math.round(
+      parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) * (1 - amount) +
+        target[i] * amount,
+    );
+  return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`;
+}
+
+// Draws every name at the current rotation, dimmed by `dim` (0 to 1) to match
+// the rest of the wheel. The wheel itself is cached as a bitmap and rotated,
+// which softens anything drawn into it, so the names are drawn live on top
+// instead. Then they are always crisp, and a wedge that is redrawn for the glow
+// shows exactly the same text rather than a doubled one.
+function drawLabels(
+  targetCtx: CanvasRenderingContext2D,
+  size: number,
+  radius: number,
+  angleOffset: number,
+  dim = 0,
+): void {
+  if (radius <= 0) return;
+  const sliceAngle = (2 * Math.PI) / items.length;
+  for (let i = 0; i < items.length; i++) {
+    drawLabel(
+      targetCtx,
+      size,
+      radius,
+      i,
+      angleOffset + i * sliceAngle,
+      dimColor(palette[i].text, dim),
+    );
+  }
 }
 
 // --- Winner bloom ------------------------------------------------------------
@@ -801,8 +929,12 @@ function drawHighlight(
   radius: number,
   angleOffset: number,
   amount: number,
+  layers: LabelLayers | null = null,
 ): void {
-  if (!HIGHLIGHT_ENABLED || amount <= 0 || radius <= 0 || items.length === 0) {
+  if (radius <= 0 || items.length === 0) return;
+  if (!HIGHLIGHT_ENABLED || amount <= 0) {
+    if (layers) blitLabelLayer(targetCtx, layers.plain, angleOffset, 1);
+    else drawLabels(targetCtx, size, radius, angleOffset);
     return;
   }
 
@@ -816,6 +948,8 @@ function drawHighlight(
     targetCtx.fill();
   }
 
+  // The wedges near the pointer, with how strongly each is lit.
+  const lit: { index: number; fromPointer: number; strength: number }[] = [];
   for (let i = 0; i < items.length; i++) {
     // Angle from the pointer (at 0) to the middle of this wedge, in [-PI, PI).
     const centre = angleOffset + (i + 0.5) * sliceAngle;
@@ -824,10 +958,26 @@ function drawHighlight(
       Math.PI;
     const weight = Math.max(0, 1 - Math.abs(fromPointer) / sliceAngle);
     if (weight === 0) continue;
+    lit.push({ index: i, fromPointer, strength: Math.min(weight * amount, 1) });
+  }
 
+  // The glow goes under every name, so none of them is washed out by it.
+  for (const { index, fromPointer, strength } of lit) {
+    drawBloom(
+      targetCtx,
+      size,
+      radius,
+      fromPointer,
+      palette[index].glow,
+      strength,
+    );
+  }
+  if (!layers) {
+    drawLabels(targetCtx, size, radius, angleOffset, HIGHLIGHT_DIM * dim);
+  }
+
+  for (const { index: i, fromPointer, strength } of lit) {
     const wedge: WedgeColors = palette[i];
-    const strength = Math.min(weight * amount, 1);
-    drawBloom(targetCtx, size, radius, fromPointer, wedge.glow, strength);
     targetCtx.save();
     targetCtx.globalAlpha = strength;
     drawWedge(targetCtx, size, radius, i, angleOffset + i * sliceAngle, {
@@ -837,6 +987,7 @@ function drawHighlight(
       // crisp while the vivid fill fades in and out behind it.
       text: wedge.text,
       labelOpacity: 1,
+      noLabel: layers !== null,
       border: "rgba(0, 0, 0, 0)",
       borderWidth: 0,
       core: true,
@@ -856,6 +1007,25 @@ function drawHighlight(
       },
     });
     targetCtx.restore();
+  }
+
+  if (layers) {
+    // The names come from the same rotated bitmaps as the wheel, so there is
+    // only ever one copy of each. They fade to their dimmed look with the rest
+    // of the wheel, except on a lit wedge, which keeps its plain names.
+    blitLabelLayer(targetCtx, layers.plain, angleOffset, 1);
+    if (dim > 0) blitLabelLayer(targetCtx, layers.dimmed, angleOffset, dim);
+    for (const { index: i, strength } of lit) {
+      const start = angleOffset + i * sliceAngle;
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.moveTo(size / 2, size / 2);
+      targetCtx.arc(size / 2, size / 2, radius, start, start + sliceAngle);
+      targetCtx.closePath();
+      targetCtx.clip();
+      blitLabelLayer(targetCtx, layers.plain, angleOffset, strength);
+      targetCtx.restore();
+    }
   }
 }
 
@@ -1046,7 +1216,7 @@ function buildShareCard(winnerName: string): HTMLCanvasElement {
   cardCtx.save();
   cardCtx.translate(pad, pad);
   const cardRadius = wheelSize / 2 - 8;
-  drawWheel(cardCtx, wheelSize, cardRadius, rotation, false);
+  drawWheel(cardCtx, wheelSize, cardRadius, rotation, false, false);
   drawHighlight(cardCtx, wheelSize, cardRadius, rotation, 1);
   drawHubShape(cardCtx, wheelSize / 2, wheelSize / 2, wheelSize * 0.11);
   cardCtx.restore();
@@ -1112,7 +1282,7 @@ function getWheelCache(): HTMLCanvasElement {
     wheelCache.height = canvas.height;
     const cacheCtx = wheelCache.getContext("2d")!;
     cacheCtx.scale(dpr, dpr);
-    drawWheel(cacheCtx, wheelSize, wheelRadius, 0);
+    drawWheel(cacheCtx, wheelSize, wheelRadius, 0, true, false);
   }
   return wheelCache;
 }
@@ -1152,7 +1322,15 @@ function render(): void {
   // The highlight changes every frame, so it's drawn live on top of the
   // cached wheel (only a wedge or two plus a dim overlay, so it's cheap).
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawHighlight(ctx, wheelSize, wheelRadius, displayRotation(), highlight);
+  labelLayers ??= makeLabelLayers();
+  drawHighlight(
+    ctx,
+    wheelSize,
+    wheelRadius,
+    displayRotation(),
+    highlight,
+    labelLayers,
+  );
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
