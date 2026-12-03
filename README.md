@@ -7,6 +7,8 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 > [!WARNING]
 > This project was built almost entirely by an AI coding agent. It is **very** vibey. Tread accordingly. 🤖✨
 
+<img src="docs/images/desktop.png" alt="The spinny-wheely-thing interface on a desktop, with a winner glowing on the wheel" />
+
 ## ✨ What it does
 
 - 🎯 **Spin to pick.** Smack the big hub (or the **Spin** button) and the wheel whooshes round, slows down with a satisfying bit of friction, and lands on a winner. The pointer lives on the right-hand side.
