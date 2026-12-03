@@ -15,7 +15,7 @@ Everything runs in your browser. No backend, no accounts, no tracking. 🕵️�
 - 🌈 **Rainbow colours, made to order.** Colours are generated from however many options you have, so 3 options or 30 options all look good. Labels flip between black and white for the best contrast, so everyone's name stays readable. 👀
 - 🎉 **Confetti and a glow!** The name under the pointer glows as the wheel turns, and when it stops the winner shines brighter than everything else, with a proper celebration in the wheel's own colours.
 - 📋 **Copy the champion.** Hit **Copy image** to grab a card showing the wheel and the winner. Paste it straight into Slack, Teams or whatever chat you use, so everyone can see exactly who won the spin. 🏆 If your browser won't let us touch the clipboard, we'll download the PNG instead.
-- 📱 **Works on phones too.** The wheel resizes to fit your screen.
+- 📱 **Made for phones.** Hold it upright and the wheel zooms in on the pointer side while it spins, so the names are big and the whole screen is used.
 - 📦 **Optional one-file build.** Run `pnpm build:single` to get a single HTML file. Host it anywhere, or just double-click it.
 
 ## 🚀 Using it
@@ -38,6 +38,10 @@ Whatever name is under the pointer glows as the wheel turns, and when it stops t
 
 Both of those are optional and tweakable. See the Configuration section below.
 
+### On a phone 📱
+
+Hold your phone upright and the wheel is a neat circle while you wait. Hit spin and it zooms in on the right-hand side, the part with the pointer, so the names are big and easy to read and the wheel uses nearly all the screen above the buttons. 🔍 The word SPIN fades out as the hub slides off the edge, and the Edit and Spin buttons stay pinned to the bottom, so nothing important is ever covered. Close the winner (or tap Edit) and it zooms back out. Landscape phones, tablets and desktops keep the normal full wheel.
+
 ### Opening the file directly 📂
 
 You can open the built page straight from disk (`file://`) and it all works. The one catch is that browsers won't let the page update its own URL there, so editing works but the address bar doesn't change and you can't copy a shareable link. Host it somewhere (GitHub Pages is great) to get shareable links back. 🔗
@@ -46,19 +50,23 @@ You can open the built page straight from disk (`file://`) and it all works. The
 
 The look and feel is controlled by constants at the top of `src/main.ts`. Change a value, rebuild, and you're done. 🛠️ There's no settings screen and nothing to set in the URL.
 
-| Constant            | Default | What it does                                                                          |
-| ------------------- | ------- | ------------------------------------------------------------------------------------- |
-| `SNAP_ENABLED`      | `true`  | Ratchet mode. Set to `false` for a smooth glide that can stop anywhere.               |
-| `SNAP_STRENGTH`     | `0.5`   | 0 to 1. How firmly the wheel lingers on each name (0 is smooth, 1 is a firm ratchet). |
-| `SNAP_SETTLE_MS`    | `900`   | Milliseconds the wheel takes to ease onto the winner at the end.                      |
-| `HIGHLIGHT_ENABLED` | `true`  | The glow, winner spotlight and dimming. Set to `false` for the plain wheel.           |
-| `SPIN_GLOW`         | `0.45`  | How strong the glow is while spinning, as a fraction of the final glow.               |
-| `HIGHLIGHT_DIM`     | `0.4`   | How much the rest of the wheel darkens once a winner is chosen (0 to 1).              |
-| `GLOW_BLUR`         | `0.04`  | Halo size as a fraction of the wheel's size.                                          |
-| `GLOW_FADE_MS`      | `200`   | How quickly the glow fades in and out, in milliseconds.                               |
-| `INITIAL_SPEED`     | `0.35`  | How hard the wheel is spun, in radians per frame.                                     |
-| `FRICTION`          | `0.987` | How quickly it slows down (closer to 1 spins for longer).                             |
-| `MAX_OPTIONS`       | `30`    | The most names the wheel can hold.                                                    |
+| Constant             | Default  | What it does                                                                          |
+| -------------------- | -------- | ------------------------------------------------------------------------------------- |
+| `SNAP_ENABLED`       | `true`   | Ratchet mode. Set to `false` for a smooth glide that can stop anywhere.               |
+| `SNAP_STRENGTH`      | `0.5`    | 0 to 1. How firmly the wheel lingers on each name (0 is smooth, 1 is a firm ratchet). |
+| `SNAP_SETTLE_MS`     | `900`    | Milliseconds the wheel takes to ease onto the winner at the end.                      |
+| `HIGHLIGHT_ENABLED`  | `true`   | The glow, winner spotlight and dimming. Set to `false` for the plain wheel.           |
+| `SPIN_GLOW`          | `0.45`   | How strong the glow is while spinning, as a fraction of the final glow.               |
+| `HIGHLIGHT_DIM`      | `0.4`    | How much the rest of the wheel darkens once a winner is chosen (0 to 1).              |
+| `GLOW_BLUR`          | `0.04`   | Halo width as a fraction of the wheel's size.                                         |
+| `GLOW_FADE_MS`       | `200`    | How quickly the glow fades in and out, in milliseconds.                               |
+| `PHONE_ZOOM_ENABLED` | `true`   | Zoom in on the right-hand side of the wheel while spinning on a portrait phone.       |
+| `PHONE_ZOOM_MS`      | `700`    | How long the zoom in and out takes, in milliseconds.                                  |
+| `PHONE_ZOOM_PAD`     | `12`     | Pixels of breathing room around the zoomed wheel.                                     |
+| `MIN_SPEED`          | `0.28`   | Slowest launch speed, in radians per frame. Each spin picks a random speed.           |
+| `MAX_SPEED`          | `0.4465` | Fastest launch speed. Keep the gap at two or more whole turns for a fair spin.        |
+| `FRICTION`           | `0.987`  | How quickly it slows down (closer to 1 spins for longer).                             |
+| `MAX_OPTIONS`        | `30`     | The most names the wheel can hold.                                                    |
 
 ## 🔧 How it works
 

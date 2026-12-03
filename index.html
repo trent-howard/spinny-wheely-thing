@@ -15,16 +15,18 @@
   <body>
     <div id="app">
       <div id="wheel-wrap">
-        <canvas id="wheel"></canvas>
-        <button id="hub-btn" aria-label="Spin the wheel">
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <path
-              d="M 90.20 32.10 A 44 44 0 1 0 90.20 67.90 L 116.00 50 Z"
-              stroke-linejoin="round"
-            />
-          </svg>
-          <span>SPIN</span>
-        </button>
+        <div id="stage">
+          <canvas id="wheel"></canvas>
+          <button id="hub-btn" aria-label="Spin the wheel">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <path
+                d="M 90.20 32.10 A 44 44 0 1 0 90.20 67.90 L 116.00 50 Z"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>SPIN</span>
+          </button>
+        </div>
       </div>
       <div id="btn-row">
         <button id="edit-btn">Edit</button>
