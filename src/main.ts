@@ -404,6 +404,103 @@ interface WedgeStyle {
   beforeLabel?: () => void;
 }
 
+// --- Labels ------------------------------------------------------------------
+// Labels run from just outside the hub to just inside the rim, ending at the
+// rim. A name that is too long for that gets, in order: a smaller font, two
+// lines (if the wedge is wide enough), and as a last resort an ellipsis.
+
+const LABEL_FONT = "Inter, system-ui, sans-serif";
+// Where labels start and end, as a fraction of the wheel's radius.
+const LABEL_INNER = 0.3;
+const LABEL_OUTER = 0.94;
+// The smallest a label shrinks to, as a fraction of the normal size.
+const LABEL_MIN_SCALE = 0.65;
+
+interface LabelLayout {
+  lines: string[];
+  fontSize: number;
+}
+
+// Splits a trailing emoji (and the space before it) off a name, so it can be
+// kept when the name is shortened.
+function splitEmoji(text: string): [string, string] {
+  const glyph = "(?:\\p{Extended_Pictographic}|\\u200d|\\ufe0f)";
+  const match = text.match(
+    new RegExp(`^(.*?)(\\s*${glyph}(?:${glyph}|\\s)*)$`, "u"),
+  );
+  return match && match[1] ? [match[1], match[2]] : [text, ""];
+}
+
+function layoutLabel(
+  c: CanvasRenderingContext2D,
+  text: string,
+  baseFont: number,
+  length: number,
+  thickness: number,
+): LabelLayout {
+  // Width of a string at the base font, which scales with the font size.
+  c.font = `bold ${baseFont}px ${LABEL_FONT}`;
+  const width = (t: string) => c.measureText(t).width;
+  const fit = (w: number) => (w > 0 ? Math.min(1, length / w) : 1);
+
+  const whole = width(text);
+  if (whole <= length) return { lines: [text], fontSize: baseFont };
+
+  // 1. Shrink to fit on one line.
+  if (fit(whole) >= LABEL_MIN_SCALE) {
+    return { lines: [text], fontSize: baseFont * fit(whole) };
+  }
+
+  // 2. Two or three lines, split at spaces and after hyphens so the lines
+  //    balance best. Fewer lines are preferred.
+  const [name, emoji] = splitEmoji(text);
+  const tokens = name.trim().match(/\S+?(?:-|(?=\s)|$)\s*/g) ?? [name];
+  for (const count of [2, 3]) {
+    if (tokens.length < count) break;
+    let best: { lines: string[]; widest: number } | null = null;
+    // Every way of cutting the tokens into `count` consecutive lines.
+    const cuts = count === 2 ? tokens.map((_, i) => [i]) : [];
+    if (count === 3) {
+      for (let i = 1; i < tokens.length; i++) {
+        for (let j = i + 1; j < tokens.length; j++) cuts.push([i, j]);
+      }
+    }
+    for (const cut of cuts.filter((c) => c[0] > 0)) {
+      const edges = [0, ...cut, tokens.length];
+      const lines = edges.slice(0, -1).map((from, n) =>
+        tokens
+          .slice(from, edges[n + 1])
+          .join("")
+          .trim(),
+      );
+      lines[lines.length - 1] += emoji;
+      const widest = Math.max(...lines.map(width));
+      if (!best || widest < best.widest) best = { lines, widest };
+    }
+    if (!best) continue;
+    const scale = fit(best.widest);
+    const fontSize = baseFont * scale;
+    if (
+      scale >= LABEL_MIN_SCALE &&
+      fontSize * (count * 1.1 + 0.2) <= thickness
+    ) {
+      return { lines: best.lines, fontSize };
+    }
+  }
+
+  // 3. Smallest size on one line, with the name cut short.
+  const fontSize = baseFont * LABEL_MIN_SCALE;
+  const room = length / LABEL_MIN_SCALE;
+  let keep = name.length;
+  while (
+    keep > 1 &&
+    width(name.slice(0, keep).trimEnd() + "…" + emoji) > room
+  ) {
+    keep--;
+  }
+  return { lines: [name.slice(0, keep).trimEnd() + "…" + emoji], fontSize };
+}
+
 // Draws one wedge (fill, border and label) for item `index` starting at
 // `startAngle`, around the centre of a `size` x `size` square.
 function drawWedge(
@@ -462,22 +559,32 @@ function drawWedge(
 
   // --- Label ---
   const labelAngle = startAngle + sliceAngle / 2;
-  const labelRadius = radius * 0.65;
-  const lx = cx + Math.cos(labelAngle) * labelRadius;
-  const ly = cy + Math.sin(labelAngle) * labelRadius;
 
   targetCtx.save();
   if (style.labelOpacity !== undefined) {
     targetCtx.globalAlpha = style.labelOpacity;
   }
-  targetCtx.translate(lx, ly);
+  targetCtx.translate(cx, cy);
   targetCtx.rotate(labelAngle);
 
-  targetCtx.font = `bold ${Math.max(11, Math.round(size / 28))}px Inter, system-ui, sans-serif`;
-  targetCtx.textAlign = "center";
+  const baseFont = Math.max(11, Math.round(size / 28));
+  const label = layoutLabel(
+    targetCtx,
+    items[index],
+    baseFont,
+    radius * (LABEL_OUTER - LABEL_INNER),
+    // How much room there is across the wedge, partway along the label.
+    2 * radius * 0.6 * Math.tan(Math.min(sliceAngle, Math.PI * 0.9) / 2),
+  );
+  targetCtx.font = `bold ${label.fontSize}px ${LABEL_FONT}`;
+  targetCtx.textAlign = "right";
   targetCtx.textBaseline = "middle";
   targetCtx.fillStyle = style.text;
-  targetCtx.fillText(items[index], 0, 0);
+  const lineHeight = label.fontSize * 1.1;
+  label.lines.forEach((line, n) => {
+    const y = (n - (label.lines.length - 1) / 2) * lineHeight;
+    targetCtx.fillText(line, radius * LABEL_OUTER, y);
+  });
 
   targetCtx.restore();
 }
@@ -524,14 +631,18 @@ function drawWheel(
 // then tinted with the wedge's colour and rotated into place each frame. It
 // avoids shadowBlur and ctx.filter, which Safari handles differently.
 
-const BLOOM_REF = 1024;
-// [halving steps, blur radius at that size, strength]
-const BLOOM_LEVELS: [number, number, number][] = [
-  [0, 4, 0.9],
-  [1, 5, 1],
-  [2, 6, 1],
-  [3, 6, 0.9],
+const BLOOM_REF = 512;
+// [blur radius in sprite pixels, strength]
+const BLOOM_LEVELS: [number, number][] = [
+  [2, 0.65],
+  [5, 0.7],
+  [12, 0.7],
+  [24, 0.6],
 ];
+// Alpha below this is dropped. Browsers store faint colours with so little
+// precision that the glow's tail turns blocky and shifts hue (Safari does this
+// most), so it is cut off and the rest rescaled.
+const BLOOM_FLOOR = 0.05;
 const bloomSprites = new Map<string, HTMLCanvasElement>();
 let bloomScratch: HTMLCanvasElement | null = null;
 
@@ -581,36 +692,6 @@ function blurAlpha(c: HTMLCanvasElement, r: number): void {
   cctx.putImageData(image, 0, 0);
 }
 
-// A copy of `src` made `steps` times smaller by repeated halving.
-function shrink(src: HTMLCanvasElement, steps: number): HTMLCanvasElement {
-  let cur = src;
-  for (let i = 0; i < steps; i++) {
-    const next = makeCanvas(cur.width / 2, cur.height / 2);
-    const nctx = next.getContext("2d")!;
-    nctx.imageSmoothingQuality = "high";
-    nctx.drawImage(cur, 0, 0, next.width, next.height);
-    cur = next;
-  }
-  return cur;
-}
-
-// Scales `src` up to the reference size by repeated doubling, which keeps it
-// smooth.
-function grow(src: HTMLCanvasElement): HTMLCanvasElement {
-  let cur = src;
-  while (cur.width < BLOOM_REF) {
-    const next = makeCanvas(
-      Math.min(cur.width * 2, BLOOM_REF),
-      Math.min(cur.height * 2, BLOOM_REF),
-    );
-    const nctx = next.getContext("2d")!;
-    nctx.imageSmoothingQuality = "high";
-    nctx.drawImage(cur, 0, 0, next.width, next.height);
-    cur = next;
-  }
-  return cur;
-}
-
 // The bloom of a wedge centred on the pointer, as a white sprite. `ratio` is
 // the wheel's radius as a fraction of the canvas size.
 function getBloomSprite(count: number, ratio: number): HTMLCanvasElement {
@@ -632,11 +713,12 @@ function getBloomSprite(count: number, ratio: number): HTMLCanvasElement {
   const sprite = makeCanvas(BLOOM_REF, BLOOM_REF);
   const sctx = sprite.getContext("2d")!;
   sctx.globalCompositeOperation = "lighter";
-  for (const [steps, radius, strength] of BLOOM_LEVELS) {
-    const small = shrink(lit, steps);
-    blurAlpha(small, radius);
+  for (const [radius, strength] of BLOOM_LEVELS) {
+    const level = makeCanvas(BLOOM_REF, BLOOM_REF);
+    level.getContext("2d")!.drawImage(lit, 0, 0);
+    blurAlpha(level, radius);
     sctx.globalAlpha = strength;
-    sctx.drawImage(grow(small), 0, 0);
+    sctx.drawImage(level, 0, 0);
   }
 
   // Roll the glow off over the margin outside the wheel so it has faded to
@@ -654,13 +736,20 @@ function getBloomSprite(count: number, ratio: number): HTMLCanvasElement {
     );
     for (let i = 0; i <= 12; i++) {
       const t = i / 12;
-      fade.addColorStop(t, `rgba(0, 0, 0, ${1 - t * t * (3 - 2 * t)})`);
+      fade.addColorStop(t, `rgba(0, 0, 0, ${(1 - t) ** 2})`);
     }
     sctx.globalAlpha = 1;
     sctx.globalCompositeOperation = "destination-in";
     sctx.fillStyle = fade;
     sctx.fillRect(0, 0, BLOOM_REF, BLOOM_REF);
   }
+
+  const pixels = sctx.getImageData(0, 0, BLOOM_REF, BLOOM_REF);
+  for (let i = 3; i < pixels.data.length; i += 4) {
+    const alpha = Math.max(0, pixels.data[i] / 255 - BLOOM_FLOOR);
+    pixels.data[i] = Math.round((alpha / (1 - BLOOM_FLOOR)) * 255);
+  }
+  sctx.putImageData(pixels, 0, 0);
 
   if (bloomSprites.size >= 4) bloomSprites.clear();
   bloomSprites.set(key, sprite);
