@@ -65,7 +65,7 @@ The look and feel is controlled by constants at the top of `src/main.ts`. Change
 | -------------------- | -------- | ------------------------------------------------------------------------------------- |
 | `SNAP_ENABLED`       | `true`   | Ratchet mode. Set to `false` for a smooth glide that can stop anywhere.               |
 | `SNAP_STRENGTH`      | `0.5`    | 0 to 1. How firmly the wheel lingers on each name (0 is smooth, 1 is a firm ratchet). |
-| `SNAP_SETTLE_MS`     | `900`    | Milliseconds the wheel takes to ease onto the winner at the end.                      |
+| `SNAP_SETTLE_WEDGES` | `1`      | How many wedges from the end the wheel starts easing onto the winner.                 |
 | `HIGHLIGHT_ENABLED`  | `true`   | The glow, winner spotlight and dimming. Set to `false` for the plain wheel.           |
 | `SPIN_GLOW`          | `0.45`   | How strong the glow is while spinning, as a fraction of the final glow.               |
 | `HIGHLIGHT_DIM`      | `0.4`    | How much the rest of the wheel darkens once a winner is chosen (0 to 1).              |
