@@ -11,6 +11,8 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  /* No grey flash over whatever is tapped on touch screens. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -32,11 +34,33 @@ body {
   gap: 24px;
 }
 
+/* #wheel-wrap is the layout box. #stage holds the canvas and hub and is what
+   gets scaled and moved: on portrait phones it zooms in on the right-hand
+   side of the wheel while it spins (see PHONE_ZOOM in main.ts). */
 #wheel-wrap {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+#stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The stage is bigger than the wheel's footprint when zoomed, so it must
+     never swallow taps meant for the buttons underneath it. */
+  pointer-events: none;
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #stage {
+    transition: none;
+  }
 }
 
 canvas {
@@ -45,6 +69,7 @@ canvas {
 
 #hub-btn {
   position: absolute;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -82,11 +107,14 @@ canvas {
     letter-spacing: 0.06em;
     color: #ffffff;
     pointer-events: none;
+    transition: opacity 0.3s;
   }
 
-  &:hover {
-    filter: drop-shadow(0 4px 14px rgba(17, 17, 27, 0.6))
-      drop-shadow(0 0 10px rgba(255, 255, 255, 0.4));
+  @media (hover: hover) {
+    &:hover {
+      filter: drop-shadow(0 4px 14px rgba(17, 17, 27, 0.6))
+        drop-shadow(0 0 10px rgba(255, 255, 255, 0.4));
+    }
   }
 
   &:active {
@@ -120,9 +148,11 @@ canvas {
     border-color 0.2s,
     transform 0.1s;
 
-  &:hover {
-    background: rgba(203, 166, 247, 0.12);
-    border-color: #cba6f7;
+  @media (hover: hover) {
+    &:hover {
+      background: rgba(203, 166, 247, 0.12);
+      border-color: #cba6f7;
+    }
   }
 
   &:active {
@@ -227,9 +257,11 @@ canvas {
   background: transparent;
   border: 2px solid #45475a;
 
-  &:hover {
-    background: #313244;
-    border-color: #585b70;
+  @media (hover: hover) {
+    &:hover {
+      background: #313244;
+      border-color: #585b70;
+    }
   }
 }
 
@@ -238,9 +270,11 @@ canvas {
   background: #cba6f7;
   border: 2px solid #cba6f7;
 
-  &:hover {
-    background: #b4befe;
-    border-color: #b4befe;
+  @media (hover: hover) {
+    &:hover {
+      background: #b4befe;
+      border-color: #b4befe;
+    }
   }
 }
 
@@ -259,8 +293,10 @@ canvas {
     background 0.2s,
     transform 0.1s;
 
-  &:hover {
-    background: #b4befe;
+  @media (hover: hover) {
+    &:hover {
+      background: #b4befe;
+    }
   }
 
   &:active {
@@ -319,9 +355,11 @@ canvas {
     background 0.15s,
     color 0.15s;
 
-  &:hover {
-    background: rgba(205, 214, 244, 0.12);
-    color: #cdd6f4;
+  @media (hover: hover) {
+    &:hover {
+      background: rgba(205, 214, 244, 0.12);
+      color: #cdd6f4;
+    }
   }
 
   &:active {
@@ -385,8 +423,10 @@ canvas {
     background 0.2s,
     transform 0.1s;
 
-  &:hover {
-    background: #94e2d5;
+  @media (hover: hover) {
+    &:hover {
+      background: #94e2d5;
+    }
   }
 
   &:active {
@@ -405,4 +445,23 @@ canvas {
   inset: 0;
   pointer-events: none;
   z-index: 50;
+}
+
+/* Portrait phones: pin the buttons to the bottom so the wheel can use all the
+   space above them, and keep the winner panel clear of them. */
+body.compact #btn-row {
+  position: fixed;
+  z-index: 55;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+}
+
+body.compact #winner {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 72px);
+}
+
+/* The hub is mostly off-screen when zoomed, so "SPIN" would be cut in half. */
+body.zoomed #hub-btn span {
+  opacity: 0;
 }
