@@ -2,7 +2,7 @@
 
 **Can't decide? Spin it.** Pop in some names (or lunch spots, or movies) and let a big, shiny, satisfying wheel make the call. No accounts, no sign-up, no install, nothing to host. 🎲
 
-**[👉 Spin the wheel](HOSTED_URL)**
+**[👉 Spin the wheel](https://spinny-wheely-th.ing/)**
 
 <img src="docs/images/desktop.png" alt="The spinny-wheely-thing interface on a desktop, with a winner glowing on the wheel" />
 
@@ -36,7 +36,7 @@ Here's what **Copy image** gives you. It's ready to paste into a chat:
 
 You can use it with no setup at all, and nothing here needs an account.
 
-1. **Use it online.** Open **[the hosted version](HOSTED_URL)**. That's it.
+1. **Use it online.** Open **[the hosted version](https://spinny-wheely-th.ing/)**. That's it.
 2. **Use it without hosting it at all.** The app can be built as a single HTML file (`pnpm build:single`). Download that `index.html` from the [latest release](../../releases/latest), double-click it and it works offline, on a plane, or on a locked-down work laptop. 📂 (One catch: from a file on disk the address bar can't update, so there's no shareable link. Everything else works.)
 3. **Host it yourself.** Drop that one file, or the folder from `pnpm build`, on any static host (GitHub Pages, Netlify, an S3 bucket, an internal wiki server) and you have your own copy.
 
