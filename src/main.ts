@@ -54,9 +54,10 @@ const SNAP_ENABLED = true;
 // 0 to 1. 0 glides smoothly past every wedge, 1 is a firm ratchet that
 // lingers on each centre.
 const SNAP_STRENGTH = 0.5;
-// Milliseconds for the wheel to ease onto its final wedge centre when it runs
-// out of speed. Short nudges take proportionally less.
-const SNAP_SETTLE_MS = 900;
+// How many wedges before it would have stopped the wheel starts easing onto
+// its final wedge centre. It carries on at the speed it already has and slows
+// smoothly to a stop on the centre, with no pause or backwards roll.
+const SNAP_SETTLE_WEDGES = 1;
 
 // Highlight: the wedge under the pointer glows as the wheel turns, and once it
 // stops the winner is brighter, more saturated and haloed while everything
@@ -273,11 +274,13 @@ let highlight = 0;
 let highlightTarget = 0;
 let highlightTime = 0;
 // Set while the wheel is easing onto its final wedge centre (snap mode only).
+// `distance` is how far it still has to go and `frames` how long that takes, in
+// 60fps frames. `elapsed` counts frames so far.
 let settle: {
   from: number;
-  to: number;
-  start: number;
-  duration: number;
+  distance: number;
+  frames: number;
+  elapsed: number;
 } | null = null;
 
 function setButtonsDisabled(disabled: boolean): void {
@@ -1362,24 +1365,58 @@ function finishSpin(): void {
   setHighlightTarget(1);
 }
 
-// Starts and ends gently, so the final settle has no sudden push.
-function easeInOut(t: number): number {
-  return t * t * (3 - 2 * t);
+// How fast the final ease starts, as a multiple of its average speed. 3 is the
+// gentlest stop (it ends with no braking at all) but takes longer.
+const SETTLE_SHAPE = 2.5;
+
+// Where the wheel would come to rest if left alone, from its current speed.
+function restingRotation(): number {
+  let r = rotation;
+  let v = velocity;
+  while (v > 0) {
+    v = Math.max(v * FRICTION - LINEAR_DRAG, 0);
+    r += v;
+  }
+  return r;
+}
+
+// Starts the final ease onto a wedge centre. The wheel keeps the speed it has
+// now and slows to a stop on the centre nearest to where it would have
+// stopped anyway, so the winner is unchanged. It is a cubic that starts at the
+// current speed and ends at zero, so the speed never jumps and never reverses.
+function startSettle(): void {
+  const sliceAngle = (2 * Math.PI) / items.length;
+  const rest = restingRotation();
+  let to = (Math.round(rest / sliceAngle + 0.5) - 0.5) * sliceAngle;
+  if (to - rotation < sliceAngle * 0.25) to += sliceAngle;
+  const distance = to - rotation;
+  settle = {
+    from: rotation,
+    distance,
+    frames: (SETTLE_SHAPE * distance) / velocity,
+    elapsed: 0,
+  };
+}
+
+// Position along the settle, 0 to 1, for progress `k` (0 to 1). Starts at
+// SETTLE_SHAPE times the average speed and ends at rest.
+function settleCurve(k: number): number {
+  return SETTLE_SHAPE * (k ** 3 - 2 * k ** 2 + k) + (-2 * k ** 3 + 3 * k ** 2);
 }
 
 function frame(now: number): void {
   renderQueued = false;
 
   if (spinning && settle) {
-    // Snap mode: ease from where the wheel ran out of speed onto the centre
-    // of the nearest wedge.
-    const t =
-      settle.duration > 0
-        ? Math.min((now - settle.start) / settle.duration, 1)
-        : 1;
-    rotation = settle.from + (settle.to - settle.from) * easeInOut(t);
-    if (t >= 1) {
-      rotation = settle.to;
+    // Snap mode: ease onto the centre of the nearest wedge. Elapsed time is
+    // capped so a backgrounded tab doesn't jump the wheel when it wakes up.
+    const steps = Math.min(Math.max((now - lastFrameTime) / (1000 / 60), 0), 4);
+    lastFrameTime = now;
+    settle.elapsed += steps;
+    const k = Math.min(settle.elapsed / settle.frames, 1);
+    rotation = settle.from + settle.distance * settleCurve(k);
+    if (k >= 1) {
+      rotation = settle.from + settle.distance;
       settle = null;
       finishSpin();
     }
@@ -1392,22 +1429,17 @@ function frame(now: number): void {
     velocity = Math.max(velocity * FRICTION ** steps - LINEAR_DRAG * steps, 0);
     rotation = (rotation + velocity * steps) % (2 * Math.PI);
 
-    if (velocity === 0) {
-      if (SNAP_ENABLED) {
-        const sliceAngle = (2 * Math.PI) / items.length;
-        const position = rotation / sliceAngle + 0.5;
-        const to = (Math.round(position) - 0.5) * sliceAngle;
-        // A short nudge shouldn't take as long as a half-wedge slide.
-        const distance = Math.abs(to - rotation) / (sliceAngle / 2);
-        settle = {
-          from: rotation,
-          to,
-          start: now,
-          duration: SNAP_SETTLE_MS * Math.max(distance, 0.3),
-        };
-      } else {
-        finishSpin();
+    if (SNAP_ENABLED) {
+      // Once the wheel has about a wedge left to travel, ease onto the centre.
+      const sliceAngle = (2 * Math.PI) / items.length;
+      if (
+        velocity > 0 &&
+        restingRotation() - rotation <= SNAP_SETTLE_WEDGES * sliceAngle
+      ) {
+        startSettle();
       }
+    } else if (velocity === 0) {
+      finishSpin();
     }
   }
 
